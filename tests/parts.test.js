@@ -1,0 +1,164 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { Game } = require('../js/game')
+const { PartsBoard, lessons, recipes } = require('../js/parts')
+const { layout, cellAt } = require('../js/layout')
+
+function memory() {
+  let data
+  return { load: () => data, save(value) { data = structuredClone(value) }, play() {} }
+}
+
+function path(board, ch) {
+  const [a, b] = recipes.get(ch)
+  return [board.cells.indexOf(a), board.cells.lastIndexOf(b)]
+}
+
+test('120 关正反顺序均能拼完每个入诗字、解锁部件和藏字，反复重排后仍可集齐', () => {
+  assert.equal(lessons.length, 120)
+  assert.equal(lessons.filter(s => s.unlocks.length).length, 70)
+  for (const [i, level] of lessons.entries()) {
+    assert.ok([8, 12].includes(level.pieces.length))
+    assert.ok(level.targets.every(ch => level.lines.join('').includes(ch)))
+    assert.ok(level.bonus.length)
+    for (const reverse of [true, false]) {
+      const b = new PartsBoard(i)
+      assert.deepEqual(b.cells.slice().sort(), level.pieces.slice().sort())
+      const order = items => reverse ? items.slice().reverse() : items
+      for (const ch of [...order(level.unlocks), ...order(level.targets), ...order(level.bonus)]) {
+        b.shuffle()
+        const result = b.combine(...order(path(b, ch)))
+        assert.ok(result && !result.repeated, '第' + (i + 1) + '关 ' + ch)
+      }
+      assert.equal(b.done, true)
+      assert.deepEqual(new Set(b.found), new Set(b.words))
+      assert.equal(b.best, 3)
+      assert.equal(b.score, level.targets.length * 100 + (level.bonus.length + level.unlocks.length) * 50)
+      assert.equal(b.hint(), null)
+    }
+  }
+})
+
+test('清与晴共用青，叠字纷纷只计一次，重复、错拼不加分也不扣分', () => {
+  const game = new Game(memory())
+  game.action('mode:parts')
+  game.pairParts(0, 6)
+  game.pairParts(6, 1)
+  assert.equal(game.parts.score, 150)
+  game.pairParts(6, 0)
+  game.pairParts(6, 2)
+  assert.equal(game.parts.score, 150)
+  game.pairParts(4, 4)
+  game.pairParts(2, 2)
+  assert.equal(game.parts.poem.lines[0].split('纷').length - 1, 2)
+  assert.equal(game.count, 2)
+  assert.equal(game.parts.filled, 3)
+  assert.equal(game.parts.poem.blanks.length, 4)
+  assert.equal(game.parts.score, 250)
+  game.pairParts(5, 1)
+  game.tick(Date.now() + 800)
+  assert.equal(game.dialog, 'partsWin')
+  assert.equal(game.parts.best, 3)
+  assert.equal(game.parts.score, 350)
+  game.action('close')
+  game.pairParts(6, 3)
+  assert.equal(game.parts.score, 400)
+  game.action('album')
+  game.action('hint')
+  assert.equal(game.dialog, null)
+  assert.equal(game.parts.stars, 3)
+  assert.deepEqual(game.hint, [7, 6])
+})
+
+test('同一组口、木能拼出杏和呆。林要两块木，任一块都能和目拼相', () => {
+  const b = new PartsBoard(2)
+  const pair = path(b, '呆')
+  assert.equal(b.combine(...pair).more, true)
+  assert.equal(b.combine(...pair).ch, '杏')
+  assert.equal(b.combine(...pair).points, 0)
+  for (const second of [true, false]) {
+    const board = new PartsBoard(13)
+    const [m, n] = path(board, '林')
+    assert.notEqual(m, n)
+    assert.equal(board.combine(m, m), null)
+    assert.equal(board.combine(m, n).ch, '林')
+    assert.equal(board.combine(second ? n : m, board.cells.indexOf('目')).ch, '相')
+    assert.equal(board.combine(...path(board, '霜')).ch, '霜')
+  }
+})
+
+test('第十八关两条解锁路线独立，提示不会指向未解锁的部件，重进可继续', () => {
+  const platform = memory()
+  const g = new Game(platform)
+  g.action('mode:parts')
+  g.action('level:17')
+  const b = g.parts
+  assert.equal(b.combine(...path(b, '霜')), null)
+  assert.equal(b.combine(...path(b, '愁')), null)
+  g.pairParts(...path(b, '秋'))
+  g.pairParts(...path(b, '愁'))
+  assert.deepEqual(b.locked, ['相'])
+  g.action('shuffle')
+  const restored = new Game(platform)
+  assert.deepEqual(restored.parts.cells, b.cells)
+  assert.equal(restored.mode, 'parts')
+  assert.deepEqual(restored.parts.locked, ['相'])
+  restored.action('hint')
+  assert.deepEqual(restored.hint, path(b, '相'))
+  for (const ch of ['相', '江', '霜', '枫', '眠']) restored.pairParts(...path(b, ch))
+  assert.equal(restored.complete, true)
+  assert.equal(restored.parts.best, 1)
+  restored.tick(Date.now() + 800)
+  restored.action('close')
+  restored.pairParts(...path(b, '沐'))
+  assert.equal(restored.parts.best, 2)
+  restored.action('restart')
+  assert.equal(restored.parts.best, 2)
+  assert.deepEqual(restored.parts.found, ['沐'])
+  assert.deepEqual(restored.parts.locked, ['相', '秋'])
+  assert.equal(restored.parts.helped, false)
+})
+
+test('拼字与经典、限时模式互不覆盖，选关、翻字册、提示和退出挑战均可操作', () => {
+  const platform = memory()
+  const game = new Game(platform)
+  for (const cell of [0, 1, 2, 7, 8]) game.select(cell, true)
+  game.submit()
+  game.action('mode:parts')
+  game.pairParts(0, 6)
+  game.action('levels')
+  game.action('nextPage')
+  game.action('level:9')
+  game.action('album')
+  game.action('nextPage')
+  assert.equal(game.page, 1)
+  game.action('close')
+  game.action('mode:classic')
+  assert.equal(game.count, 1)
+  assert.equal(game.stats.score, 100)
+  game.action('mode:parts')
+  assert.equal(game.parts.index, 9)
+  game.action('mode:flower')
+  game.action('start')
+  assert.equal(game.mode, 'flower')
+  game.action('mode:parts')
+  assert.equal(game.dialog, 'leave')
+  game.action('parts')
+  game.action('level:0')
+  assert.deepEqual(game.parts.found, ['清'])
+  assert.equal(game.parts.score, 100)
+  assert.equal(game.started, null)
+})
+
+test('部件盘在手机与桌面尺寸下都能准确点击，控件避开安全区', () => {
+  for (const [width, height, top, bottom] of [[320,568,62,0], [390,844,88,34], [658,838,0,0], [1366,768,0,0]]) {
+    for (const lesson of lessons) {
+      const d = layout({ width, height, top, bottom }, lesson)
+      assert.ok(d.start + (d.actionsY + 31) * d.scale < height - bottom)
+      const { x, y, dx, dy } = d.grid
+      lesson.pieces.forEach((_, i) => {
+        assert.equal(cellAt(d.grid, x + (i % 4 + 0.5) * dx, y + (Math.floor(i / 4) + 0.5) * dy, false), i)
+      })
+    }
+  }
+})

@@ -1,0 +1,275 @@
+const { PAGE, BOOK_PAGE } = require('./game')
+const { lessons, recipes } = require('./parts')
+const { ink, jade, red, gold, box, gradient, line, diamond, star, clouds, icon } = require('./art')
+
+function gridPaper(v, x, y, size, filled) {
+  const c = v.c
+  const r = size / 2
+  box(c, x - r, y - r, size, size, 5, filled ? '#fff0ca' : '#fffbef', filled ? '#c57b38' : '#bb5940', 1.6)
+  if (!filled) {
+    for (let k = -r + 3; k < r - 1; k += 7) {
+      line(c, [x + k, y, x + k + 3, y], '#da9986')
+      line(c, [x, y + k, x, y + k + 3], '#da9986')
+    }
+  }
+}
+
+function scroll(v, board, merging, number) {
+  const c = v.c
+  const { extra, boardY } = v.d
+  const { lines, source, targets, blanks, bonus } = board.poem
+  const top = 78 + extra * 0.1
+  const y = 171 + extra * 0.25
+  const title = '第' + number + '关  ·  ' + source.author
+  clouds(c, 0, top, title.length * 10, gold)
+  v.text(title, 0, top, 21, red)
+  // 横卷上保留原句的字距，同一字出现多次会一并填入。
+  box(c, -217, y - 63, 434, 132, 4, 'rgba(104,62,20,0.17)')
+  box(c, -217, y - 65, 434, 130, 3, gradient(c, y - 65, 130, '#f7dfaf', '#fff2cd'), '#b08046')
+  box(c, -210, y - 60, 420, 120, 1, gradient(c, y - 60, 120, '#fff9e9', '#fdf0d1'), '#cc9a53')
+  for (const s of [-1, 1]) {
+    const x = 219 * s
+    box(c, x - 6, y - 75, 12, 150, 4, '#664328', '#462d21')
+    box(c, x - 8, y - 68, 16, 136, 4, '#1b5549', '#0f392e')
+    line(c, [x - 3, y - 66, x - 3, y + 66], '#54816a', 2)
+    for (const k of [-1, 1]) box(c, x - 8, y + k * 61 - 3, 16, 6, 1, '#e6b361', '#9c7337')
+  }
+  let destination
+  lines.forEach((text, row) => {
+    const step = text.length === 7 ? 56 : 64
+    const cy = y + (row - 0.5) * 55
+    text.split('').forEach((ch, i) => {
+      const x = (i - (text.length - 1) / 2) * step
+      const blank = targets.includes(ch)
+      if (ch === merging && !destination) destination = [x, cy]
+      const filled = board.found.includes(ch) && ch !== merging
+      if (blank) gridPaper(v, x, cy, 46, filled)
+      if (!blank || filled) v.text(ch, x, cy, 41, blank ? red : ink, 'brush')
+    })
+  })
+  const cy = boardY - 26
+  v.mist(0, cy, 650, 78, 0.98)
+  icon(c, 'parts', -208, cy, 21, jade)
+  v.text('填空 ' + board.filled + '/' + blanks.length, -188, cy, 19, ink, 'serif', 'left')
+  star(c, -40, cy, 12, true)
+  v.text(board.score + ' 分', 11, cy, 20, '#87451d')
+  icon(c, 'book', 122, cy, 22, red)
+  v.text('藏字 ' + board.hiddenCount + '/' + bonus.length, 140, cy, 19, ink, 'serif', 'left')
+  v.region('album', 167, cy, 136, 42)
+  return destination || [164, cy]
+}
+
+function merge(v, board, fx, t, center, target) {
+  const c = v.c
+  const y = v.d.boardY + v.d.boardH / 2
+  const fly = Math.max(0, (t - 0.56) / 0.44) ** 2
+  const fade = Math.min(1, (1 - t) * 5)
+  c.save()
+  c.globalAlpha = fade
+  box(c, -235, v.d.boardY + 5, 470, v.d.boardH - 10, 16, 'rgba(4,35,27,0.33)')
+  if (t < 0.25) {
+    const f = 1 - (1 - t * 4) ** 2
+    fx.path.forEach((index, i) => {
+      const [px, py] = center(index)
+      c.save()
+      c.translate(px * (1 - f) + (i - 0.5) * 58 * f, py + (y - py) * f)
+      v.tile(board.cells[index], 80 - 20 * f, 80 - 20 * f, 'hint', -1)
+      c.restore()
+    })
+  } else {
+    const burst = Math.min(1, (t - 0.25) * 2)
+    for (let i = 0; i < 16; i++) {
+      const a = i * Math.PI / 8
+      const r = (i % 2 ? 62 : 76) + burst * 40
+      diamond(c, Math.cos(a) * r, y + Math.sin(a) * r, (1 - burst) * 5, '#fff2a5')
+    }
+    c.translate(target[0] * fly, y + (target[1] - y) * fly)
+    const scale = 1 + 0.12 * Math.sin(Math.min(1, (t - 0.25) * 5) * Math.PI) - fly * 0.6
+    c.scale(scale, scale)
+    c.rotate(-0.06 * (1 - fly))
+    box(c, -55, -55, 110, 110, 15, '#fff1bd', '#ad6825', 2.5)
+    box(c, -49, -49, 98, 98, 10, fx.bonus ? '#aa5a18' : red, '#fff7d7', 2)
+    v.text(fx.ch, 0, -1, 83, '#fff9df', 'brush')
+  }
+  c.restore()
+}
+
+function controls(v, game, drag) {
+  const { messageY: y, actionsY } = v.d
+  const board = game.parts
+  const selected = drag ? drag.part : game.picked[0]
+  const complete = board.found.length === board.words.length
+  v.mist(0, y, 630, 97, 1)
+  if (selected != null && !board.locked.includes(board.cells[selected])) {
+    const other = drag && drag.target !== selected ? board.cells[drag.target] : null
+    v.text(board.cells[selected] + '  +  ' + (other || '？'), -87, y, 30, jade, 'brush')
+    v.text(other ? '松手拼字' : '再选一块拼字', 71, y, 20, ink)
+  } else if (game.notice) {
+    v.text(game.notice.text, 0, y, 21, game.fx && game.fx.type === 'wrong' ? red : jade)
+  } else if (!board.index && !board.found.length) {
+    v.text('拖动或点选', -122, y, 20, ink)
+    for (const [x, ch] of [[-42, '氵'], [31, '青'], [150, '清']]) {
+      box(v.c, x - 23, y - 23, 46, 46, 7, x === 150 ? red : '#fff7e2', gold)
+      v.text(ch, x, y, 35, x === 150 ? '#fff9df' : ink, 'brush')
+    }
+    v.text('+', -5, y, 24)
+    v.text('拼成', 90, y, 20)
+  } else if (board.locked.length) {
+    v.text('先拼出“' + board.locked.join('”和“') + '”，解锁新部件', 0, y, 21, red)
+  } else {
+    const message = complete ? '入诗字和藏字都集齐了' : board.done ? '诗句已补全，再找找藏字吧' :
+      board.count ? '部件可以反复用，还能拼出藏字' : '拖到一起或点两块，拼字补全诗句'
+    v.text(message, 0, y, 20, ink)
+  }
+  v.button(board.done ? 'partsWin' : 'shuffle', board.done ? '成绩' : '重排',
+    board.done ? 'scroll' : 'shuffle', -162, actionsY, 136, 54)
+  const last = board.index === lessons.length - 1
+  v.button(board.done ? 'next' : 'hint', board.done ? last ? '选关' : '下一关' : '提示',
+    board.done ? null : 'hint', 0, actionsY, 146, 56, true)
+  v.button('album', '字册', 'book', 162, actionsY, 136, 54)
+}
+
+function drawParts(v, game, now, drag, number) {
+  const board = game.parts
+  const { w, scale, start, boardY, stepX, stepY } = v.d
+  const { fx, hint } = game
+  const t = fx ? Math.max(0, Math.min(1, (now - fx.start) / fx.duration)) : 0
+  const merging = fx && fx.type === 'merge'
+  const destination = scroll(v, board, merging && fx.ch, number)
+  const c = v.c
+  c.save()
+  c.translate(-240, boardY)
+  v.boardFrame()
+  c.restore()
+  const center = i => [(i % 4 - 1.5) * stepX, boardY + 15 + (Math.floor(i / 4) + 0.5) * stepY]
+  const first = !board.index && !board.found.length && !hint && !game.picked.length
+  board.cells.forEach((ch, i) => {
+    const [x, y] = center(i)
+    c.save()
+    c.translate(x, y)
+    const selected = drag ? drag.part === i || drag.target === i : game.picked.includes(i)
+    const wrong = fx && fx.type === 'wrong' && fx.path.includes(i)
+    const light = hint ? hint.includes(i) : first && (ch === '氵' || ch === '青')
+    if (wrong) c.translate(Math.sin(t * Math.PI * 5) * 5, 0)
+    if (fx && fx.type === 'shuffle') c.scale(0.76 + t * 0.24, 0.76 + t * 0.24)
+    if (drag && drag.moved && i === drag.part) c.globalAlpha = 0.45
+    if (board.locked.includes(ch) || (merging && fx.unlock && fx.ch === ch)) {
+      box(c, -47, -45, 94, 91, 10, v.style.frame, '#d4b272', 1.7)
+      box(c, -42, -40, 84, 81, 7, null, '#9d8d53')
+      v.text(ch, 0, -9, 48, '#e7c98a', 'brush')
+      v.text('待解锁', 0, 24, 16, '#fff0c8')
+    } else {
+      v.tile(ch, 94, 91, wrong ? 'wrong' : selected ? 'on' : light ? 'hint' : 'idle', -1)
+    }
+    c.restore()
+  })
+  controls(v, game, drag)
+  if (merging) merge(v, board, fx, t, center, fx.unlock ? center(board.cells.indexOf(fx.ch)) : destination)
+  if (drag && drag.moved && !board.locked.includes(board.cells[drag.part])) {
+    c.save()
+    c.translate((drag.x - w / 2) / scale, (drag.y - start) / scale - 58)
+    c.rotate(-0.07)
+    c.shadowBlur = 14
+    c.shadowColor = 'rgba(23,45,33,0.3)'
+    v.tile(board.cells[drag.part], 82, 81, 'hint', -1)
+    c.restore()
+  }
+}
+
+function album(v, game) {
+  const b = game.parts
+  const start = game.page * BOOK_PAGE
+  v.text('入诗 ' + b.count + '/' + b.poem.targets.length + '     藏字 ' + b.hiddenCount + '/' + b.poem.bonus.length,
+    0, 100, 18, jade)
+  b.words.slice(start, start + BOOK_PAGE).forEach((ch, i) => {
+    const [a, second] = recipes.get(ch)
+    const x = i % 2 ? 89 : -89
+    const y = 151 + Math.floor(i / 2) * 71
+    const found = b.found.includes(ch)
+    const bonus = b.poem.bonus.includes(ch)
+    const color = bonus ? '#9d611b' : jade
+    box(v.c, x - 84, y - 31, 168, 62, 10, '#fffaed', '#dfbf88')
+    box(v.c, x - 75, y - 23, 46, 46, 7, found ? color : '#f6e8ce', '#d2b079')
+    v.text(found ? ch : '？', x - 52, y, 32, found ? '#fff8de' : '#936338', 'brush')
+    v.text(bonus ? '藏字' : b.poem.unlocks.includes(ch) ? '部件' : '入诗', x + 26, y - 13, 14, color)
+    v.text(a + ' + ' + (found ? second : '？'), x + 26, y + 10, 22, ink)
+  })
+  const total = Math.ceil(b.words.length / BOOK_PAGE)
+  if (total > 1) v.pager(game.page, total, 423)
+  else v.text('同一块部件能反复使用', 0, 422, 16, '#835d32')
+  if (b.done) {
+    v.button('restart', '重玩本关', null, -88, 484, 154, 48, false, 19)
+    const more = b.hiddenCount < b.poem.bonus.length
+    v.button(more ? 'hint' : 'close', more ? '提示藏字' : '返回', null, 88, 484, 154, 48, true, 19)
+  } else v.button('close', '继续拼字', null, 0, 484, 190, 48, true, 19)
+}
+
+function victory(v, board) {
+  const { lines, source, bonus } = board.poem
+  for (let k = 0; k < 3; k++) {
+    star(v.c, (k - 1) * 62, k === 1 ? 104 : 113, k === 1 ? 29 : 22, k < board.stars)
+  }
+  v.sourceLabel(source, 166)
+  lines.forEach((str, i) => v.text(str, 0, 219 + i * 46, 35, ink, 'brush'))
+  v.text(board.score + ' 分    ·    藏字 ' + board.hiddenCount + ' / ' + bonus.length, 0, 320, 20, jade)
+  const awards = [['补全诗句', true], ['不用提示', !board.helped], ['发现藏字', board.hiddenCount > 0]]
+  awards.forEach(([label, earned], i) => {
+    const x = (i - 1) * 116
+    star(v.c, x - 35, 369, 11, earned)
+    v.text(label, x + 13, 369, 17, earned ? '#844522' : '#806e59')
+  })
+  const more = board.hiddenCount < bonus.length
+  const note = !board.hiddenCount ? '再拼出一个藏字，就能多拿一星' :
+    more ? '诗句已补全，还能发现更多藏字' : '本关字册已全部集齐'
+  v.text(note, 0, 420, 17, red)
+  v.button(more ? 'close' : 'album', more ? '继续找字' : '查看字册', null, -88, 483, 154, 50, false, 19)
+  v.button('next', board.index + 1 < lessons.length ? '下一关' : '返回选关', null, 88, 483, 154, 50, true, 19)
+}
+
+function levels(v, game) {
+  const start = game.page * PAGE
+  const { rounds, level } = game.data.parts
+  const total = rounds.reduce((sum, row) => sum + (row ? row.best : 0), 0)
+  v.text('偏旁拼字', -62, 96, 18, jade)
+  star(v.c, 19, 96, 11, true)
+  v.text(total + ' / ' + lessons.length * 3, 84, 96, 18)
+  lessons.slice(start, start + PAGE).forEach((stage, k) => {
+    const i = start + k
+    const y = 145 + k * 54
+    const active = i === level
+    const row = rounds[i]
+    const color = active ? '#fff5db' : ink
+    v.region('level:' + i, 0, y, 356, 52)
+    box(v.c, -178, y - 23, 356, 46, 10, active ? jade : '#fff9e8', active ? jade : '#dbbf89')
+    v.text(String(i + 1).padStart(2, '0'), -149, y, 17, active ? '#ffda88' : gold)
+    v.levelTitle(stage.source.title, y, color)
+    if (row && row.best) {
+      for (let s = 0; s < 3; s++) star(v.c, 23 + s * 21, y, 10, s < row.best)
+    }
+    const label = row ? row.found.length + '/' + (stage.targets.length + stage.bonus.length + stage.unlocks.length) + ' 字' :
+      stage.unlocks.length ? '连环拼字' : stage.targets.length + ' 字待拼'
+    v.text(label, 159, y, 16, active ? color : '#745c3e', 'serif', 'right')
+  })
+  v.levelPager(game.page, Math.ceil(lessons.length / PAGE))
+}
+
+function partsPanel(v, game) {
+  if (game.dialog === 'album') return album(v, game)
+  if (game.dialog === 'partsWin') return victory(v, game.parts)
+  if (game.dialog === 'levels') return levels(v, game)
+  v.text('氵 + 青 = 清', 0, 127, 36, jade, 'brush')
+  v.text('日 + 青 = 晴', 0, 177, 36, red, 'brush')
+  const notes = [
+    '把两块拖到一起，或依次点选。',
+    '顺序不限，部件可以反复使用。',
+    '每补一个字得 100 分，叠字一起填。',
+    '解锁部件或拼出藏字得 50 分。',
+    '试错不扣分，重复拼字不加分。',
+    '补全诗句、不用提示、发现藏字，',
+    '每达成一个目标就能获得一星。'
+  ]
+  notes.forEach((text, i) => v.text(text, 0, 236 + i * 30, 18, i >= 5 ? red : ink))
+  v.button('close', '知道了', null, 0, 481, 190, 50, true)
+}
+
+module.exports = { drawParts, partsPanel }

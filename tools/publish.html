@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>汉字连连看 · 微信小游戏发布助手</title>
+<style>
+*{box-sizing:border-box}
+:root{--pine:#154f44;--red:#a13421;--gilt:#ab7c40;--line:#e4dbca;color:#163932;background:#f6f3eb;font:15px/1.6 "Microsoft YaHei",sans-serif}
+body{margin:0}
+header,main,footer{margin:auto;width:min(1050px,92vw)}
+header,.brand,aside div,.heading,.row,.local,button{display:flex;align-items:center}
+header,.row{justify-content:space-between}
+header{height:86px;border-bottom:1px solid #d9d3c3}
+.brand{gap:12px;font:bold 21px SimSun,serif;letter-spacing:2px}
+.brand b{background:var(--red);color:#fff8df;border:3px double #fff3ce;padding:2px 4px 4px 6px;border-radius:5px;transform:rotate(-5deg);font:25px KaiTi,serif}
+.local{gap:6px;color:#527169;font-size:13px}
+svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+main{margin:32px auto;display:grid;grid-template-columns:1.13fr 1fr;gap:26px;align-items:start}
+h1,h2,p{margin:0}
+h1{font:700 29px/1.35 SimSun,serif;letter-spacing:1px}
+h2{font-size:17px}
+p,footer{font-size:13px;color:#65716b}
+form,aside{background:#fffefb;border:1px solid var(--line);border-radius:17px;box-shadow:0 5px 20px #5a4d2b09;overflow:hidden}
+form{padding:28px 32px 25px}
+form>p{margin-top:7px}
+section{margin-top:21px}
+.heading{gap:10px;margin:0 0 12px}
+.heading i{font:italic 18px Georgia;color:var(--gilt)}
+.heading:after{content:"";flex-grow:1;height:1px;background:var(--line)}
+label{display:block;font-size:14px;font-weight:bold;color:#21453d}
+input{display:block;width:100%;padding:11px 13px;border:1px solid #cdcfc6;border-radius:7px;font:15px/1.4 Consolas,monospace;background:#fdfcf8;color:var(--pine);margin:5px 0 3px}
+input::placeholder{color:#87978f}
+input:focus-visible,button:focus-visible{outline:3px solid #ceaf64;outline-offset:2px}
+input[aria-invalid=true]{border-color:var(--red)}
+small{display:block;color:var(--red);font-size:13px}
+label+label{margin-top:12px}
+em{font:normal 12px sans-serif;color:#637369;margin-left:6px}
+aside{display:block}
+.cover{display:block;height:202px;background-color:#fff3d5;background-size:cover;background-position:center 45%;padding-top:41px;text-align:center;border-bottom:1px solid #dfd3b5}
+.cover span,.cover strong,.cover small{display:block;margin:auto}
+.cover strong{font: bold 37px/1.4 KaiTi,STKaiti,serif;letter-spacing:5px;text-shadow:0 0 6px #fffcf0}
+.cover span{letter-spacing:6px;font: bold 17px SimSun,serif;color:var(--red);padding-bottom:8px}
+.cover small{color:#184637;letter-spacing:1px;margin-top:7px}
+.summary{display:block;padding:22px 28px 25px}
+.row{margin-top:11px;font-size:14px;color:#53645d}
+.row strong{color:var(--pine)}
+.row b{font-size:13px;font-weight:normal;padding:1px 9px;border-radius:5px;background:#eeeae0;color:#6d685a}
+.row b.ready{background:#e1f1e5;color:var(--pine)}
+hr{border:0;border-top:1px solid var(--line);margin:17px 0}
+button{cursor:pointer;justify-content:center;gap:9px;width:100%;border:1px solid var(--pine);font:bold 16px/1.3 "Microsoft YaHei",sans-serif;border-radius:9px;padding:13px 8px;background:var(--pine);color:white}
+button+button{margin-top:10px;background:transparent;color:var(--pine)}
+button:hover{background:#24695c;color:white}
+button:disabled{background:#e8e9df;color:#717871;border-color:transparent;cursor:default}
+.note{margin-top:11px;text-align:center;font-size:13px}
+output{display:block;color:#155e49;font-weight:bold}
+output:not(:empty){margin-top:12px}
+footer{padding-bottom:20px;text-align:center}
+@media(max-width:780px){main{grid-template-columns:1fr;gap:18px;margin:18px auto}header{height:66px}.brand{font-size:17px;gap:8px}.local{font-size:12px}form,.summary{padding:22px}h1{font-size:24px}.cover{height:162px;padding-top:26px}.cover strong{font-size:30px}}
+</style>
+</head>
+<body>
+<header><div class="brand"><b>诗</b>汉字连连看</div><div class="local"><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>仅在本机处理</div></header>
+<main>
+<form id="settings" autocomplete="off" novalidate>
+<h1>微信小游戏发布助手</h1>
+<p>没有 AppID 也可直接导出体验包。请勿填写 AppSecret。</p>
+<section><div class="heading"><i>01</i><h2>小游戏账号</h2></div>
+<label>小游戏 AppID<input name="appid" placeholder="wx" spellcheck="false" maxlength="40"><small></small></label>
+</section>
+<section><div class="heading"><i>02</i><h2>流量主广告</h2><em>选填</em></div>
+<label>激励视频 ID<em>每日任务、每日三题</em><input name="rewardedVideoId" placeholder="adunit-" spellcheck="false" maxlength="80"><small></small></label>
+<label>插屏广告 ID<em>过关后进入下一关</em><input name="interstitialId" placeholder="adunit-" spellcheck="false" maxlength="80"><small></small></label>
+<p>未填写的广告位保持关闭。两个入口共用一个激励视频 ID。</p>
+</section>
+<section><div class="heading"><i>03</i><h2>自定义分析</h2><em>选填</em></div>
+<label>微信后台事件名<input name="metricsEventId" placeholder="poetry_event" spellcheck="false" maxlength="64"><small></small></label>
+<p>留空仅保留本机统计。启用前请配置 action 和 scene 两个字符串字段。</p>
+</section>
+</form>
+<aside>
+<div class="cover" id="landscape"><span>古诗词</span><strong>汉字连连看</strong><small>240 关 · 每日三题 · 五款棋盘</small></div>
+<div class="summary">
+<h2>微信导入包</h2>
+<div class="row">主包原始文件估算<strong id="size"></strong></div>
+<div class="row">小游戏账号<b id="appid"></b></div>
+<div class="row">激励视频<b id="rewardedVideoId"></b></div>
+<div class="row">插屏广告<b id="interstitialId"></b></div>
+<div class="row">自定义分析<b id="metricsEventId"></b></div>
+<hr>
+<button type="button" id="preview"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>导出无广告体验包</button>
+<button type="button" id="release" disabled>按配置导出微信包</button>
+<output aria-live="polite"></output>
+<p class="note" id="tip">填写 AppID 后可按配置导出</p>
+</div>
+</aside>
+</main>
+<footer>下载 ZIP 后先解压，在微信开发者工具中导入解压目录，选择小游戏。导出不会上传或提审。</footer>
+<script>
+/*EXPORT*/
+const bundle = /*GAME*/
+const form = document.querySelector('form')
+const release = document.querySelector('#release')
+const output = document.querySelector('output')
+const preview = document.querySelector('#preview')
+const tip = document.querySelector('#tip')
+const wide = bundle.files.find(f => f.name === 'assets/wide.jpg')
+document.querySelector('#landscape').style.backgroundImage = 'url(data:image/jpeg;base64,' + wide.data + ')'
+const fixed = bundle.files.reduce((n, f) => n + f.size, 0)
+function readConfig() {
+  const fields = {}
+  for (const input of form.elements) fields[input.name] = input.value.trim()
+  return fields
+}
+function refresh() {
+  const config = readConfig()
+  const errors = validate(config)
+  output.textContent = ''
+  for (const input of form.elements) {
+    const key = input.name
+    const value = config[key]
+    const status = document.getElementById(key)
+    const error = value && errors[key]
+    input.nextElementSibling.textContent = error || ''
+    input.setAttribute('aria-invalid', String(!!error))
+    status.className = value && !error ? 'ready' : ''
+    status.textContent = error ? '请检查' : value ? '已填写' : key === 'appid' ? '未填写' : '已关闭'
+  }
+  const {appid, ...ads} = config
+  const adBytes = encoder.encode('module.exports = ' + JSON.stringify(ads, null, 2) + '\n').length
+  const bytes = fixed + adBytes
+  document.querySelector('#size').textContent = (bytes / 1048576).toFixed(2) + ' MiB'
+  release.disabled = Object.keys(errors).length > 0
+  tip.textContent = !appid ? '填写 AppID 后可按配置导出' : release.disabled ? '请修正标红的字段' : '仅核对填写格式，账号权限和广告需在微信验证'
+}
+function download(useConfig) {
+  try {
+    const zip = projectZip(bundle, useConfig ? readConfig() : null)
+    const a = document.createElement('a')
+    const objectUrl = URL.createObjectURL(zip)
+    a.href = objectUrl
+    a.download = useConfig ? 'hanzichengyu-wechat.zip' : 'hanzichengyu-preview.zip'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 30000)
+    output.textContent = useConfig ? '已生成微信包，请解压后导入并真机验证。' : '已生成体验包，未写入账号、广告位和事件名。'
+  } catch (e) { output.textContent = '导出失败，请核对配置并在新版浏览器中打开。' }
+}
+form.addEventListener('submit', e => e.preventDefault())
+form.addEventListener('input', refresh)
+preview.addEventListener('click', () => download(false))
+release.addEventListener('click', () => download(true))
+refresh()
+</script>
+</body>
+</html>
