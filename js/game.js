@@ -9,6 +9,7 @@ const { Wardrobe } = require('./skins')
 
 const PAGE = 6
 const VOLUME_SIZE = 12
+const VOLUMES_PER_PAGE = 10
 const BOOK_PAGE = 8
 
 function emptySave() {
@@ -111,7 +112,7 @@ class Game {
     this.goals.refresh()
   }
 
-  destination(mode = this.data.active) {
+  destination(mode = 'parts') {
     const parts = mode === 'parts'
     const group = parts ? this.data.parts : this.data
     const choices = parts ? lessons : poems
@@ -535,10 +536,11 @@ class Game {
       return this.videoReward()
     } else if (this.home && this.dialog === 'quiz') {
       this.quizAction(name)
-    } else if (this.home && ['resume', 'mode:parts', 'mode:classic'].includes(name)) {
-      const dest = this.destination(name === 'resume' ? this.data.active : name.slice(5))
+    } else if (this.home && ['resume', 'partsLevels', 'mode:parts', 'mode:classic'].includes(name)) {
+      const dest = this.destination(name === 'mode:classic' ? 'classic' : 'parts')
       if (dest.mode === 'parts') this.enterParts(dest.index)
       else this.enter(dest.index)
+      if (name === 'partsLevels') this.partsAction('levels')
     } else if (name === 'toggleTicket' && this.dialog === 'intro' && this.goals.tickets) {
       this.useTicket = !this.useTicket
     } else if (name === 'next' && this.complete && !this.trial) {
@@ -563,8 +565,15 @@ class Game {
     } else if (name === 'start' && this.dialog === 'intro') {
       this.startChallenge(this.preview)
     } else if (name === 'volumes' && this.dialog === 'levels') {
+      this.volumePage = Math.floor(this.page * PAGE / (VOLUME_SIZE * VOLUMES_PER_PAGE))
       this.dialog = 'volumes'
     } else if (this.dialog === 'volumes') {
+      if (name === 'prevVolumes' || name === 'nextVolumes') {
+        const count = (this.parts ? lessons : poems).length
+        const last = Math.ceil(count / (VOLUME_SIZE * VOLUMES_PER_PAGE)) - 1
+        this.volumePage = Math.max(0, Math.min(last, this.volumePage + (name === 'nextVolumes' ? 1 : -1)))
+        return
+      }
       if (name === 'close') this.dialog = 'levels'
       if (!name.startsWith('volume:')) return
       const first = Number(name.slice(7)) * VOLUME_SIZE
@@ -754,4 +763,4 @@ class Game {
   }
 }
 
-module.exports = { Game, PAGE, BOOK_PAGE, VOLUME_SIZE }
+module.exports = { Game, PAGE, BOOK_PAGE, VOLUME_SIZE, VOLUMES_PER_PAGE }

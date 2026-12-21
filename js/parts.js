@@ -69,9 +69,10 @@ function makeLesson([index, start, words, extra, needs = ''], i) {
 // 先定下旧关的藏字，扩充字典时不会改动玩家已集齐的字册。
 addRecipes(stages, extras)
 const lessons = stages.map(makeLesson)
-const expansion = require('./partStages')
-addRecipes(expansion.stages, expansion.extras)
-for (const row of expansion.stages) lessons.push(makeLesson(row, lessons.length))
+for (const expansion of [require('./partStages'), require('./extraParts')]) {
+  addRecipes(expansion.stages, expansion.extras)
+  for (const row of expansion.stages) lessons.push(makeLesson(row, lessons.length))
+}
 
 function validPieces(saved, pieces) {
   return Array.isArray(saved) && saved.length === pieces.length &&

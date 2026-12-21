@@ -10,16 +10,22 @@ function storage() {
   return { play() {}, save(data) { state = JSON.stringify(data) }, load() { return state && JSON.parse(state) } }
 }
 
-test('诗作与拼字题分别去重，第三卷起两个模式的同编号关卡使用同一首诗', () => {
+test('拼字按诗句和缺字去重，第三至十卷与经典逐关对应，所有提示可解', () => {
+  assert.equal(poems.length, 120)
+  assert.equal(lessons.length, 240)
   assert.equal(new Set(poems.map(p => p.lines.join(''))).size, poems.length)
-  assert.equal(new Set(lessons.map(l => l.lines.join(''))).size, lessons.length)
+  assert.equal(new Set(lessons.slice(0, 120).map(l => l.lines.join(''))).size, 120)
+  const keys = lessons.map(l => l.lines.join('/') + ':' + l.targets.slice().sort().join(''))
+  assert.equal(new Set(keys).size, lessons.length)
+  for (const p of poems) assert.ok(p.lines.length <= 8 && p.lines.every(l => l.length >= 2 && l.length <= 7))
   for (const [i, lesson] of lessons.entries()) {
-    if (i >= 24) assert.equal(lesson.source, poems[i])
+    if (i >= 24 && i < 120) assert.equal(lesson.source, poems[i])
+    assert.ok(poems.includes(lesson.source))
     assert.equal(lesson.lines.length, 2)
     assert.ok(lesson.targets.length >= 3)
     assert.ok(!lesson.pieces.includes('口') || !lesson.pieces.includes('囗'))
     assert.ok(lesson.unlocks.every(ch => lesson.targets.some(t => recipes.get(t).includes(ch))))
-    assert.ok(poems[i].lines.length <= 8 && poems[i].lines.every(l => l.length >= 2 && l.length <= 7))
+    assert.equal(new Set(lesson.targets).size, lesson.targets.length)
     const board = new PartsBoard(i)
     for (let j = 0; j < board.words.length; j++) {
       const hint = board.hint()
@@ -56,6 +62,27 @@ test('旧版全部通关的存档保留旧星数、字册和计时，首页接�
   assert.equal(game.poem.title, '鸟鸣涧')
 })
 
+test('旧版拼字 120 关满星后即使最后玩的是经典，主入口也从第 121 关继续并保留字册', () => {
+  const platform = storage()
+  const rounds = lessons.slice(0, 120).map((_, i) => {
+    const board = new PartsBoard(i)
+    board.found = board.words.slice()
+    board.best = 3
+    return board.save()
+  })
+  platform.save({ active: 'classic', level: 5, rounds: [], best: [], parts: { level: 119, rounds } })
+  const game = new Game(platform)
+  game.goHome()
+  game.action('resume')
+  assert.equal(game.parts.index, 120)
+  assert.deepEqual(game.data.parts.rounds.slice(0, 120), rounds)
+  assert.equal(game.data.level, 5)
+  game.action('levels')
+  assert.equal(game.page, 20)
+  game.action('volumes')
+  assert.equal(game.volumePage, 1)
+})
+
 test('两种模式都可按卷跳转，关闭目录回原页，三位数关号和所有选关按钮完整显示', () => {
   const game = new Game(storage())
   const labels = []
@@ -83,18 +110,38 @@ test('两种模式都可按卷跳转，关闭目录回原页，三位数关号�
     game.action('close')
     assert.equal(game.page, 1)
     assert.equal(game.dialog, 'levels')
-    for (let v = 0; v < 10; v++) {
+    const volumeCount = mode === 'parts' ? 20 : 10
+    for (let v = 0; v < volumeCount; v++) {
       assert.ok(paint().includes('volumes'))
       game.action('volumes')
+      assert.equal(paint().filter(id => id.startsWith('volume:')).length, 10)
+      if (mode === 'classic') assert.ok(!paint().includes('nextVolumes'))
+      if (v === 10) {
+        assert.ok(paint().includes('nextVolumes'))
+        game.action('nextVolumes')
+        assert.ok(!paint().includes('volume:0'))
+        assert.ok(!paint().includes('nextVolumes'))
+        assert.ok(paint().includes('prevVolumes'))
+        game.action('prevVolumes')
+        assert.ok(paint().includes('volume:0'))
+        game.action('nextVolumes')
+        game.action('close')
+        assert.equal(game.page, 19)
+        game.action('volumes')
+        assert.ok(paint().includes('volume:0'))
+        game.action('nextVolumes')
+      }
       assert.ok(paint().includes('volume:' + v))
       game.action('volume:' + v)
       assert.equal(game.page, v * VOLUME_SIZE / PAGE)
       assert.ok(paint().includes('level:' + v * VOLUME_SIZE))
       game.action('nextPage')
       assert.ok(paint().includes('level:' + ((v + 1) * VOLUME_SIZE - 1)))
-      if (v === 9) assert.ok(!paint().includes('nextPage'))
+      assert.equal(paint().includes('nextPage'), v + 1 < volumeCount)
     }
-    for (const [i, label] of [[99,'一百'],[100,'一百零一'],[109,'一百一十'],[119,'一百二十']]) {
+    const numbers = [[99,'一百'],[100,'一百零一'],[109,'一百一十'],[119,'一百二十']]
+    if (mode === 'parts') numbers.push([120,'一百二十一'],[199,'二百'],[200,'二百零一'],[239,'二百四十'])
+    for (const [i, label] of numbers) {
       game.action('level:' + i)
       paint()
       assert.ok(labels.some(text => String(text).includes('第' + label + '关')))
@@ -102,12 +149,13 @@ test('两种模式都可按卷跳转，关闭目录回原页，三位数关号�
   }
 })
 
-test('从首关连过两种模式的全部 240 关，末关返回选关，重启保留 720 星', () => {
+test('从首关连过两种模式的全部 360 关，末关返回选关，重启保留 1080 星', () => {
   const platform = storage()
   const game = new Game(platform)
   for (const mode of ['classic', 'parts']) {
     game.action('mode:' + mode)
-    for (let i = 0; i < 120; i++) {
+    const total = mode === 'classic' ? poems.length : lessons.length
+    for (let i = 0; i < total; i++) {
       if (mode === 'classic') {
         assert.equal(game.data.level, i)
         for (const path of game.puzzle.routes.slice()) {
@@ -132,9 +180,9 @@ test('从首关连过两种模式的全部 240 关，末关返回选关，重启
       game.action('next')
     }
     assert.equal(game.dialog, 'levels')
-    assert.equal(game.page, 19)
+    assert.equal(game.page, Math.ceil(total / PAGE) - 1)
   }
   const restored = new Game(platform)
   assert.equal(restored.data.stars.reduce((n, m) => n + m, 0), 360)
-  assert.equal(restored.data.parts.rounds.reduce((n, r) => n + r.best, 0), 360)
+  assert.equal(restored.data.parts.rounds.reduce((n, r) => n + r.best, 0), 720)
 })

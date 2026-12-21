@@ -1,5 +1,5 @@
 const poems = require('./poems')
-const { lessons } = require('./parts')
+const { lessons, recipes } = require('./parts')
 const { quizBanner, quizPanel, skinsPanel } = require('./quizView')
 const { ink, jade, red, gold, box, gradient, line, dot, diamond, star, clouds, icon } = require('./art')
 
@@ -29,10 +29,11 @@ function sprite(v, i, x, y, size) {
 
 function modeCard(v, i, record) {
   const c = v.c
-  const [id, name, , tint] = cards[i]
-  const x = i % 2 ? 119 : -119
+  const [id, label, , tint] = cards[i]
+  const name = id === 'parts' ? '拼字选关' : label
+  const x = i === 1 || i === 2 ? -119 : 119
   const y = v.d.modes + (i > 1 ? 119 : 0)
-  const button = 'mode:' + id
+  const button = id === 'parts' ? 'partsLevels' : 'mode:' + id
   v.region(button, x, y, 224, 110)
   c.save()
   c.translate(x, y + (v.pressed === button ? 3 : 0))
@@ -70,19 +71,31 @@ function title(v) {
   c.restore()
 }
 
-function poemTiles(v, target, time) {
+function partTiles(v, game, time) {
   const c = v.c
   const { tiles: y } = v.d
-  const text = target.poem.lines.find(line => line.length === 5 || line.length === 7) || target.poem.lines[0]
-  const size = text.length === 7 ? 57 : 77
+  // 回到首页时复习刚学会的字，不直接揭开下一关的谜底。
+  const { rounds, level } = game.data.parts
+  const round = rounds[level]
+  const word = round && round.found.length ? round.found[round.found.length - 1] : '清'
+  const text = recipes.get(word) + word
   const pulse = time / 390 - 1.5
   v.region('resume', 0, y, 408, 110)
+  for (const x of [-74, 66]) {
+    dot(c, x, y, 17, jade, '#e4bc75', 1.5)
+    if (x < 0) {
+      line(c, [x - 8, y, x + 8, y], '#fff2cd', 3)
+      line(c, [x, y - 8, x, y + 8], '#fff2cd', 3)
+    } else {
+      for (const dy of [-3, 3]) line(c, [x - 8, y + dy, x + 8, y + dy], '#fff2cd', 3)
+    }
+  }
   text.split('').forEach((ch, i) => {
-    const k = i - (text.length - 1) / 2
+    const size = i === 2 ? 88 : 78
     const lift = Math.max(0, 1 - Math.abs(pulse - i))
     c.save()
-    c.translate(k * (size + 4), y + k * k * 2.9 - 8 - 7 * lift)
-    c.rotate(k * 0.068)
+    c.translate([-143, -5, 142][i], y - 6 * lift)
+    c.rotate([-.07, .04, .06][i])
     c.shadowBlur = 7 * v.platform.screen.ratio
     c.shadowOffsetY = 5 * v.platform.screen.ratio
     c.shadowColor = 'rgba(73,40,18,0.22)'
@@ -90,9 +103,9 @@ function poemTiles(v, target, time) {
     c.shadowColor = 'transparent'
     box(c, -size / 2, -size * 0.58, size, size * 1.12, 10, '#dcae64', '#965921')
     box(c, -size / 2, -size * 0.59, size, size * 1.06, 10,
-      gradient(c, -size / 2, size, v.style.paper, lift > 0.25 ? '#ffda7d' : v.style.shade), '#c0914d')
+      gradient(c, -size / 2, size, v.style.paper, i === 2 || lift > 0.25 ? '#ffda7d' : v.style.shade), '#c0914d')
     box(c, -size / 2 + 4, -size * 0.59 + 4, size - 8, size * 1.06 - 8, 7, null, '#d4af6f')
-    v.text(ch, 0, -3, size * 0.76, lift > 0.5 ? red : v.style.ink, 'brush')
+    v.text(ch, 0, -3, size * 0.76, i === 2 || lift > 0.5 ? red : v.style.ink, 'brush')
     c.restore()
   })
 }
@@ -111,10 +124,11 @@ function playButton(v, target) {
     diamond(c, 127 * side, -2, 4, '#ffe3a0')
     line(c, [side * 98, -2, side * 116, -2], '#ffce87', 1.5)
   }
-  v.text(target.resumed ? '继续游戏' : '开始游戏', 0, 0, 42, '#892715', 'brush')
-  v.text(target.resumed ? '继续游戏' : '开始游戏', 0, -3, 42, '#fff8d7', 'brush')
+  const action = target.resumed ? '继续拼字' : '偏旁拼字'
+  v.text(action, 0, 0, 42, '#892715', 'brush')
+  v.text(action, 0, -3, 42, '#fff8d7', 'brush')
   c.restore()
-  const label = (target.mode === 'parts' ? '拼字' : '经典') + '第 ' + (target.index + 1) + ' 关  《' + target.poem.title + '》'
+  const label = '第 ' + (target.index + 1) + ' / ' + lessons.length + ' 关  《' + target.poem.title + '》'
   v.mist(0, y + 69, 460, 68, 0.93)
   v.text(label, 0, y + 69, Math.min(19, 424 / label.length), '#694220')
 }
@@ -132,7 +146,7 @@ function counters(v, game, stats) {
       line(c, [x + 36, 32, x + 50, 32], '#fff1c6', 2)
       line(c, [x + 43, 25, x + 43, 39], '#fff1c6', 2)
     }
-    v.text(str, x + (id === 'profile' ? 13 : 0), 31, 19)
+    v.text(str, x + (id === 'profile' ? 13 : 0), 31, str.length > 7 ? 16 : 19)
   }
   v.button('skins', '', 'skins', 73, 30, 47, 47)
   v.button('sound', '', game.data.sound ? 'sound' : 'muted', 137, 30, 47, 47)
@@ -141,14 +155,14 @@ function counters(v, game, stats) {
 
 function drawHome(v, game, now) {
   const stats = scores(game.data)
-  const target = game.destination()
+  const target = game.destination('parts')
   const { tools: y, w, start, scale } = v.d
   const c = v.c
   c.save()
   v.space(w / 2, start, scale)
   counters(v, game, stats)
   title(v)
-  poemTiles(v, target, v.platform.reducedMotion || game.dialog ? 0 : now - game.homeAt)
+  partTiles(v, game, v.platform.reducedMotion || game.dialog ? 0 : now - game.homeAt)
   playButton(v, target)
   quizBanner(v, game)
   modeCard(v, 0, stats.played + ' / ' + poems.length + ' 关')
@@ -159,7 +173,7 @@ function drawHome(v, game, now) {
   tools.forEach(([id, label, entries], i) => {
     const x = (i - 1) * 136
     v.mist(x, y + 24, 202, 87, 0.96)
-    v.region(id, x, y - 3, 115, 106)
+    v.region(id, x, y - 1, 115, 102)
     dot(c, x, y - 12, 30, '#ac7d42')
     dot(c, x, y - 14, 30, '#fff1c8', '#af7636', 1.3)
     dot(c, x, y - 14, 26, v.pressed === id ? '#0f3a31' : jade, '#ba9353', 1.2)
@@ -223,10 +237,13 @@ function homePanel(v, game) {
     '通关 ' + stat.assembled + ' / ' + lessons.length + '    星数 ' + stat.parts + ' / ' + lessons.length * 3,
     ...['pair', 'flower'].map(key => '60 秒 ' + data.high[key] + ' 分    75 秒 ' + data.extended[key] + ' 分')
   ]
-  cards.forEach(([key, label], i) => {
-    const y = 126 + 83 * i
+  // 图集顺序固定，玩法说明与战绩都把拼字放在首位。
+  const order = [1, 0, 2, 3]
+  order.forEach((i, row) => {
+    const [key, label] = cards[i]
+    const y = 126 + 83 * row
     v.region('mode:' + key, 0, y, 369, 78)
-    if (i > 0) line(v.c, [-177, y - 40, 177, y - 40], '#dac096')
+    if (row > 0) line(v.c, [-177, y - 40, 177, y - 40], '#dac096')
     sprite(v, i, -151, y, 62)
     v.text(label, -114, y - 14, 24, jade, 'brush', 'left')
     v.text(guide ? descriptions[i] : results[i], -114, y + 14, guide ? 15.5 : 16.5, '#755233', 'serif', 'left')

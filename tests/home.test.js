@@ -2,6 +2,8 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { Game } = require('../js/game')
 const { homeLayout } = require('../js/layout')
+const { View } = require('../js/view')
+const { lessons } = require('../js/parts')
 const start = require('../js/app')
 
 function platform(ads) {
@@ -16,15 +18,15 @@ function solve(game) {
   game.tick(Date.now() + 800)
 }
 
-test('首页暂停计时，续玩保留原盘，完成后推荐下一首', t => {
+test('经典闯关副入口暂停计时，续玩保留原盘，完成后推荐下一首', t => {
   let now = 2000
   t.mock.method(Date, 'now', () => now)
   const g = new Game(platform())
   g.goHome()
-  assert.equal(g.destination().resumed, false)
+  assert.equal(g.destination('classic').resumed, false)
   g.select(0, false)
   assert.deepEqual(g.picked, [])
-  g.action('resume')
+  g.action('mode:classic')
   solve(g)
   now += 12500
   g.action('home')
@@ -33,15 +35,44 @@ test('首页暂停计时，续玩保留原盘，完成后推荐下一首', t => 
   g.setHidden(true)
   g.setHidden(false)
   assert.equal(g.elapsed, 12500)
-  g.action('resume')
+  g.action('mode:classic')
   assert.equal(g.count, 1)
   assert.deepEqual(g.puzzle.routes, routes)
   while (!g.complete) solve(g)
   g.action('home')
-  assert.equal(g.destination().index, 1)
-  assert.equal(g.destination().resumed, true)
-  g.action('resume')
+  assert.equal(g.destination('classic').index, 1)
+  assert.equal(g.destination('classic').resumed, true)
+  g.action('mode:classic')
   assert.equal(g.poem.title, '静夜思')
+})
+
+test('首页主按钮和部件牌始终进入拼字，经典存档不干扰续玩和选关', () => {
+  const store = platform()
+  const g = new Game(store)
+  g.goHome()
+  g.action('resume')
+  assert.equal(g.mode, 'parts')
+  g.pairParts(0, 6)
+  g.action('home')
+  g.action('mode:classic')
+  solve(g)
+  g.action('home')
+  const restored = new Game(store)
+  restored.goHome()
+  restored.action('resume')
+  assert.deepEqual(restored.parts.found, ['清'])
+  restored.action('home')
+  restored.action('partsLevels')
+  assert.equal(restored.dialog, 'levels')
+  assert.equal(restored.mode, 'parts')
+  restored.action('level:7')
+  restored.action('home')
+  restored.action('partsLevels')
+  assert.equal(restored.page, 1)
+  restored.action('close')
+  restored.action('home')
+  restored.action('mode:classic')
+  assert.equal(restored.count, 1)
 })
 
 test('首页任务可免费领取，跨模式持久化，拼字进度单独恢复', () => {
@@ -125,7 +156,7 @@ test('只有通关后的下一关才触发插屏机会，双击和广告失败�
     }
   }))
   g.goHome()
-  g.action('resume')
+  g.action('mode:classic')
   while (!g.complete) solve(g)
   assert.equal(calls, 0)
   const pending = g.action('next')
@@ -148,6 +179,8 @@ test('只有通关后的下一关才触发插屏机会，双击和广告失败�
 })
 
 test('首页在小屏、微信胶囊、平板和横屏下保留操作安全区', () => {
+  const g = new Game(platform())
+  g.goHome()
   for (const [width, height, top, bottom] of [[320,568,62,0],[390,844,88,34],[430,932,96,34],[658,838,0,0],[1366,768,0,0]]) {
     const d = homeLayout({ width,height,top,bottom })
     assert.ok(d.start >= top - 0.01)
@@ -155,6 +188,34 @@ test('首页在小屏、微信胶囊、平板和横屏下保留操作安全区',
     assert.ok(d.scale * 464 < width)
     assert.ok(d.quiz - 38 > d.play + 80)
     assert.ok(d.modes - 55 > d.quiz + 38)
+    const labels = []
+    const ctx = new Proxy({
+      createLinearGradient: () => ({addColorStop() {}}),
+      createRadialGradient: () => ({addColorStop() {}}),
+      fillText(label) { labels.push(label) }
+    }, {get: (obj, key) => obj[key] || (() => {})})
+    const view = new View({
+      screen: {width, height, top, bottom, ratio: 1}, canvas: {getContext: () => ctx},
+      images: {}, fonts: {}, reducedMotion: true
+    })
+    view.paint(g, Date.now())
+    for (const label of ['氵', '青', '清', '偏旁拼字', '拼字选关', '第 1 / ' + lessons.length + ' 关  《清明》']) {
+      assert.ok(labels.includes(label), label)
+    }
+    const at = (x, y) => view.buttonAt(width / 2 + x * d.scale, d.start + y * d.scale)
+    assert.equal(at(0, d.play), 'resume')
+    assert.equal(at(-143, d.tiles), 'resume')
+    assert.equal(at(-119, d.modes), 'partsLevels')
+    assert.equal(at(119, d.modes), 'mode:classic')
+    assert.equal(at(-119, d.modes + 119), 'mode:pair')
+    assert.equal(at(119, d.modes + 119), 'mode:flower')
+    view.buttons.forEach((b, i) => {
+      assert.equal(view.buttonAt(b.x, b.y), b.id)
+      for (const a of view.buttons.slice(0, i)) {
+        assert.ok(Math.abs(a.x - b.x) > (a.w + b.w) / 2 || Math.abs(a.y - b.y) > (a.h + b.h) / 2,
+          a.id + ' 和 ' + b.id + ' 不应重叠')
+      }
+    })
   }
 })
 

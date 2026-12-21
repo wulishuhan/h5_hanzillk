@@ -25,7 +25,7 @@ html,body{margin:0;background:#f8ecd3;overflow:hidden;overscroll-behavior:none}
 body{--safe-top:env(safe-area-inset-top,0px);--safe-bottom:env(safe-area-inset-bottom,0px)}
 canvas{display:block;width:100vw;height:100vh;touch-action:none;user-select:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
 </style></head>
-<body><canvas aria-label="汉字连连看，滑动连诗句，或拖动偏旁拼字补全古诗"></canvas>
+<body><canvas aria-label="汉字连连看，拖动或点选偏旁拼字补全古诗，也能连诗句、接下句、玩飞花令"></canvas>
 <script type="text/plain" id="licenses">${licenses.join('\n')}</script>
 <script>
 (() => {

@@ -1,5 +1,5 @@
 const poems = require('./poems')
-const { PAGE, VOLUME_SIZE } = require('./game')
+const { PAGE, VOLUME_SIZE, VOLUMES_PER_PAGE } = require('./game')
 const { lessons } = require('./parts')
 const { layout, homeLayout } = require('./layout')
 const { drawHome, homePanel } = require('./home')
@@ -9,7 +9,9 @@ const { drawParts, partsPanel } = require('./partsView')
 const { ink, jade, red, gold, box, gradient, line, dot, diamond, star, clouds, icon } = require('./art')
 
 const volumeNames = ['初识诗韵', '山水诗情', '春日芳菲', '田园夏趣', '秋月冬雪',
-  '江山胜迹', '故人乡梦', '边塞风云', '咏物寄情', '人间百味']
+  '江山胜迹', '故人乡梦', '边塞风云', '咏物寄情', '人间百味',
+  '字里寻诗', '点画成章', '诗中拾玉', '墨香入梦', '巧手拼字',
+  '拆字入诗', '笔下山河', '偏旁妙趣', '妙笔生花', '字海寻珍']
 
 function ordinal(n) {
   const digits = '零一二三四五六七八九'
@@ -190,8 +192,8 @@ class View {
     box(c, -232, 1, 464, 50, 25, '#c19861')
     box(c, -232, -1, 464, 50, 25, gradient(c, 0, 48, '#fff9e7', '#f5e2be'), '#b28c51', 1.25)
     const tabs = [
-      ['classic', modes.classic, 'scroll', -168, 124], ['pair', modes.pair, 'book', -53, 106],
-      ['flower', modes.flower, 'flower', 53, 106], ['parts', '偏旁拼字', 'parts', 168, 124]
+      ['parts', '偏旁拼字', 'parts', -168, 124], ['classic', modes.classic, 'scroll', -44, 124],
+      ['pair', modes.pair, 'book', 71, 106], ['flower', modes.flower, 'flower', 177, 106]
     ]
     for (const [key, label, symbol, x, width] of tabs) {
       const active = key === game.mode
@@ -204,8 +206,9 @@ class View {
       icon(c, symbol, x - label.length * 9 - 3, 24, 19, active ? '#f8d989' : key === 'parts' ? red : jade)
       this.text(label, x + 12, 24, 18, color)
       if (key === 'parts' && !active && !game.data.parts.rounds.length) {
-        dot(c, 220, 3, 13, red, '#fff2cc', 1)
-        this.text('新', 220, 3, 15, '#fff5d2', 'brush')
+        const badgeX = x + width / 2 - 10
+        dot(c, badgeX, 3, 13, red, '#fff2cc', 1)
+        this.text('新', badgeX, 3, 15, '#fff5d2', 'brush')
       }
     }
   }
@@ -438,7 +441,7 @@ class View {
     if (kind === 'levels') {
       const index = Math.floor(game.page * PAGE / VOLUME_SIZE)
       const title = '第' + ordinal(index + 1) + '卷 · ' + volumeNames[index]
-      this.text(title, 0, 54, 28, red, 'brush')
+      this.text(title, 0, 54, index >= 10 ? 26 : 28, red, 'brush')
       for (const side of [-1, 1]) diamond(c, side * 137, 54, 3, gold)
     } else {
       clouds(c, 0, 54, titles[kind].length * 16 + 9, gold)
@@ -562,21 +565,32 @@ class View {
     const total = parts ? lessons.length : poems.length
     const best = parts ? game.data.parts.rounds.map(r => r && r.best) : game.data.stars
     this.text((parts ? '偏旁拼字' : '经典闯关') + '    ·    共 ' + total + ' 关', 0, 96, 18, jade)
-    volumeNames.forEach((name, i) => {
+    const count = Math.ceil(total / VOLUME_SIZE)
+    const pages = Math.ceil(count / VOLUMES_PER_PAGE)
+    const first = game.volumePage * VOLUMES_PER_PAGE
+    const endVolume = Math.min(count, first + VOLUMES_PER_PAGE)
+    for (let i = first; i < endVolume; i++) {
       const start = i * VOLUME_SIZE
       const end = Math.min(total, start + VOLUME_SIZE)
       const active = i === Math.floor(game.page * PAGE / VOLUME_SIZE)
       const stars = best.slice(start, end).reduce((sum, n) => sum + (n || 0), 0)
       const x = i % 2 ? 92 : -92
-      const y = 158 + Math.floor(i / 2) * 78
-      this.region('volume:' + i, x, y, 174, 74)
-      box(this.c, x - 87, y - 34, 174, 68, 10, active ? jade : '#fffaec', active ? jade : '#d9b87e')
-      this.text(name, x, y - 12, 24, active ? '#fff6da' : ink, 'brush')
+      const row = Math.floor((i - first) / 2)
+      const y = pages > 1 ? 151 + row * 67 : 158 + row * 78
+      const height = pages > 1 ? 61 : 68
+      this.region('volume:' + i, x, y, 174, height + 4)
+      box(this.c, x - 87, y - height / 2, 174, height, 10, active ? jade : '#fffaec', active ? jade : '#d9b87e')
+      this.text(volumeNames[i], x, y - 12, 24, active ? '#fff6da' : ink, 'brush')
       const fg = active ? '#fff0c8' : '#755635'
       this.text((start + 1) + '–' + end, x - 39, y + 15, 15, fg)
       star(this.c, x + 9, y + 15, 8, true)
       this.text(stars + '/' + (end - start) * 3, x + 44, y + 15, 15, fg)
-    })
+    }
+    if (pages > 1) {
+      if (first > 0) this.button('prevVolumes', '上页', 'prevPage', -116, 486, 110, 44, false, 18)
+      this.text((game.volumePage + 1) + ' / ' + pages, 0, 486, 18)
+      if (endVolume < count) this.button('nextVolumes', '下页', 'nextPage', 116, 486, 110, 44, true, 18)
+    }
   }
 
   levelTitle(title, y, color) {

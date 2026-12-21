@@ -14,9 +14,11 @@ function path(board, ch) {
   return [board.cells.indexOf(a), board.cells.lastIndexOf(b)]
 }
 
-test('120 关正反顺序均能拼完每个入诗字、解锁部件和藏字，反复重排后仍可集齐', () => {
-  assert.equal(lessons.length, 120)
-  assert.equal(lessons.filter(s => s.unlocks.length).length, 70)
+test('240 关正反顺序均能拼完每个入诗字、解锁部件和藏字，反复重排后仍可集齐', () => {
+  assert.equal(lessons.length, 240)
+  assert.equal(lessons.slice(0, 120).filter(s => s.unlocks.length).length, 70)
+  assert.ok(lessons.slice(120).filter(s => s.unlocks.length).length >= 60)
+  assert.equal(new Set(lessons.map(s => s.lines.join('/'))).size, lessons.length)
   for (const [i, level] of lessons.entries()) {
     assert.ok([8, 12].includes(level.pieces.length))
     assert.ok(level.targets.every(ch => level.lines.join('').includes(ch)))

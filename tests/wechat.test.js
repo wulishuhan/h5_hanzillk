@@ -52,7 +52,7 @@ test('模拟微信的触摸、切后台、屏幕变化和资源加载', t => {
   t.after(() => { if (events.Hide) events.Hide(); delete global.wx })
   require('../game')
   assert.equal(canvas.width, 1170)
-  assert.ok(labels.includes('开始游戏'))
+  assert.ok(labels.includes('偏旁拼字'))
   const tap = (clientX, clientY) => {
     const event = { changedTouches: [{ clientX, clientY, identifier: 7 }] }
     events.TouchStart(event)
@@ -60,6 +60,11 @@ test('模拟微信的触摸、切后台、屏幕变化和资源加载', t => {
   }
   const home = homeLayout({ width: 390, height: 844, top: 88, bottom: 34 })
   tap(home.w / 2, home.start + home.play * home.scale)
+  assert.equal(saved.active, 'parts')
+  const entry = layout({ width: 390, height: 844, top: 88, bottom: 34 }, lessons[0])
+  tap(entry.margin + 44 * entry.nav, entry.navY)
+  tap(home.w / 2 + 119 * home.scale, home.start + home.modes * home.scale)
+  assert.equal(saved.active, 'classic')
   assert.ok(labels.includes('春晓'))
   const d = layout({ width: 390, height: 844, top: 88, bottom: 34 }, poems[0])
   const { grid } = d
@@ -109,7 +114,7 @@ test('模拟微信的触摸、切后台、屏幕变化和资源加载', t => {
   const original = structuredClone(saved.rounds[1].routes)
   const panel = (x, y) => tap(d.w / 2 + x * d.panelScale,
     (d.h + d.top - d.bottom) / 2 + (y - 270) * d.panelScale)
-  tap(d.w / 2 - 53 * d.scale, d.start + 24 * d.scale)
+  tap(d.w / 2 + 71 * d.scale, d.start + 24 * d.scale)
   panel(0, 482)
   assert.ok(labels.includes('暂停'))
   events.Hide()
@@ -124,7 +129,7 @@ test('模拟微信的触摸、切后台、屏幕变化和资源加载', t => {
   assert.equal(saved.rounds[1].stats.score, 100)
 
   // 拼字只取起点与落点，取消手势不会扣分或合字。
-  tap(d.w / 2 + 168 * d.scale, d.start + 24 * d.scale)
+  tap(d.w / 2 - 168 * d.scale, d.start + 24 * d.scale)
   assert.equal(saved.active, 'parts')
   const pieces = layout({ width: 390, height: 844, top: 88, bottom: 34 }, lessons[0]).grid
   const pieceEvent = (type, cell) => {
