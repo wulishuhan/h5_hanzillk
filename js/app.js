@@ -16,12 +16,12 @@ function start(platform) {
     if (game.hidden) return
     const now = Date.now()
     game.tick(now)
-    if (game.dialog === 'results' && gesture && !gesture.button) gesture = null
+    if (gesture && !gesture.button && (game.dialog === 'sprintLost' || game.dialog === 'results')) gesture = null
     view.paint(game, now, gesture && gesture.button, gesture && gesture.part != null ? gesture : null)
     game.track('visible', view.buttons.some(b => b.id === 'reward') ? game.dialog : null)
     let delay = game.started === null ? Infinity : 1000 - game.elapsed % 1000 + 10
     if (game.notice) delay = Math.min(delay, game.notice.until - now + 1)
-    if (game.trial && game.started !== null) delay = Math.min(delay, 200, game.left)
+    if ((game.trial || game.sprint) && game.started !== null) delay = Math.min(delay, 200, game.left)
     if (game.fx) delay = 25
     if (game.transitionAt && now < game.transitionAt) delay = Math.min(delay, game.transitionAt - now)
     if (game.home && !game.dialog && !platform.reducedMotion && now - game.homeAt < 3900) delay = 65
@@ -39,7 +39,7 @@ function start(platform) {
     const button = view.buttonAt(x, y)
     // 弹窗与下层按钮在个别屏幕上有重叠，同一点的连击不能触发视频或开局。
     if (opened && opened.dialog === game.dialog && Date.now() < opened.until &&
-        ['reward', 'start', 'toggleTicket', 'shareQuiz', 'quizReplay', 'skins'].includes(button) &&
+        ['reward', 'start', 'startSprint', 'revive', 'toggleTicket', 'shareQuiz', 'quizReplay', 'skins'].includes(button) &&
         Math.hypot(x - opened.x, y - opened.y) < 24) return
     const cell = button || game.dialog || game.home ? -1 : cellAt(view.d.grid, x, y, false)
     if (!button && !game.puzzle.cells[cell]) return

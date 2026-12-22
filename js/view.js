@@ -5,7 +5,7 @@ const { layout, homeLayout } = require('./layout')
 const { drawHome, homePanel } = require('./home')
 const { adjacent } = require('./puzzle')
 const { modes } = require('./challenge')
-const { drawParts, partsPanel } = require('./partsView')
+const { drawParts, partsPanel, sprintBar } = require('./partsView')
 const { ink, jade, red, gold, box, gradient, line, dot, diamond, star, clouds, icon } = require('./art')
 
 const volumeNames = ['初识诗韵', '山水诗情', '春日芳菲', '田园夏趣', '秋月冬雪',
@@ -149,7 +149,8 @@ class View {
     this.header(game)
     c.save()
     this.space(w / 2, d.start, d.scale)
-    this.modeBar(game)
+    if (game.sprint) sprintBar(this, game)
+    else this.modeBar(game)
     if (game.parts) drawParts(this, game, now, drag, ordinal(game.parts.index + 1))
     else {
       this.heading(game)
@@ -176,10 +177,18 @@ class View {
     const { margin, w, nav, navY, narrow } = this.d
     c.save()
     this.space(margin, navY, nav)
+    if (game.sprint) {
+      this.button('pause', '暂停', 'pause', 44, 0, 88, 39, false, 16)
+      this.text('限时拼字', (w - margin * 2) / nav / 2, 0, 25, jade, 'brush')
+      this.button('sound', '', game.data.sound ? 'sound' : 'muted', (w - margin * 2) / nav - 20, 0, 39, 39)
+      c.restore()
+      return
+    }
     this.button('home', '首页', 'home', 44, 0, 88, 39, false, 16)
     if (game.goals.ready) dot(c, 83, -15, 6, red, '#fff3c8', 1.5)
-    if (!narrow || w > 530) this.text('汉字连连看', 101, 0, 24, jade, 'brush', 'left')
+    if (!game.parts && (!narrow || w > 530)) this.text('汉字连连看', 101, 0, 24, jade, 'brush', 'left')
     const right = (w - margin * 2) / nav
+    if (game.parts) this.button('sprintIntro', '限时挑战', null, (right - 98) / 2, 0, 78, 39, true, 16)
     if (game.trial) this.button('pause', '暂停', 'pause', right - 142, 0, 88, 39, false, 16)
     else this.button('levels', '选关', 'levels', right - 142, 0, 88, 39, false, 16)
     this.button('sound', '', game.data.sound ? 'sound' : 'muted', right - 69, 0, 39, 39)
@@ -436,7 +445,9 @@ class View {
       intro: modes[game.preview], pause: '已暂停', results: game.record ? '刷新纪录' : '挑战结束',
       review: '本局回顾', leave: game.preview === 'home' ? '回到首页' : game.preview === 'parts' ? '切换到拼字' : '返回闯关',
       daily: '每日任务', quiz: '每日三题', skins: '棋盘换装', medals: '我的成就', profile: '我的战绩', guide: '玩法说明',
-      album: '本关字册', partsWin: '诗句补全'
+      album: '本关字册', partsWin: '诗句补全',
+      sprintIntro: '限时拼字', sprintPause: '已暂停', sprintWon: '挑战成功',
+      sprintLost: game.sprint && !game.sprint.hearts ? '爱心用完' : '时间到'
     }
     if (kind === 'levels') {
       const index = Math.floor(game.page * PAGE / VOLUME_SIZE)
@@ -451,7 +462,7 @@ class View {
       this.region('home', -174, 40, 47, 48)
       icon(c, 'home', -174, 40, 23, ink)
     }
-    if (!win && kind !== 'results') {
+    if (!win && kind !== 'results' && !game.sprint) {
       this.region('close', 174, 40, 47, 48)
       icon(c, 'close', 174, 40, 23, ink)
     }

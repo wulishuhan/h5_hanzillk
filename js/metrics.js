@@ -1,8 +1,8 @@
 // 只保存本机最近七个自然日的计数。字段固定，不写入题目、广告 ID 或用户信息。
 const DAYS = 7
 const MAX_COUNT = Math.floor(Number.MAX_SAFE_INTEGER / DAYS)
-const modes = ['classic', 'parts', 'pair', 'flower', 'daily']
-const scenes = ['daily', 'quiz']
+const modes = ['classic', 'parts', 'pair', 'flower', 'daily', 'sprint']
+const scenes = ['daily', 'quiz', 'sprintLost']
 const events = new Map([
   ['launch', [undefined]], ['interstitial', [undefined]],
   ['start', modes], ['finish', modes],

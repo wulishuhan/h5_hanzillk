@@ -80,7 +80,7 @@ function partTiles(v, game, time) {
   const word = round && round.found.length ? round.found[round.found.length - 1] : '清'
   const text = recipes.get(word) + word
   const pulse = time / 390 - 1.5
-  v.region('resume', 0, y, 408, 110)
+  v.region('sprintHome', 0, y, 408, 110)
   for (const x of [-74, 66]) {
     dot(c, x, y, 17, jade, '#e4bc75', 1.5)
     if (x < 0) {
@@ -113,9 +113,9 @@ function partTiles(v, game, time) {
 function playButton(v, target) {
   const c = v.c
   const { play: y } = v.d
-  v.region('resume', 0, y, 336, 87)
+  v.region('sprintHome', 0, y, 336, 87)
   c.save()
-  c.translate(0, y + (v.pressed === 'resume' ? 4 : 0))
+  c.translate(0, y + (v.pressed === 'sprintHome' ? 4 : 0))
   box(c, -170, -33, 340, 82, 41, 'rgba(57,24,6,0.22)')
   box(c, -169, -39, 338, 83, 41, '#803018', '#6c2811', 1.5)
   box(c, -169, -43, 338, 83, 41, gradient(c, -40, 79, '#e9733e', '#a62a15'), '#f6c66b', 3)
@@ -124,7 +124,7 @@ function playButton(v, target) {
     diamond(c, 127 * side, -2, 4, '#ffe3a0')
     line(c, [side * 98, -2, side * 116, -2], '#ffce87', 1.5)
   }
-  const action = target.resumed ? '继续拼字' : '偏旁拼字'
+  const action = '30秒拼字'
   v.text(action, 0, 0, 42, '#892715', 'brush')
   v.text(action, 0, -3, 42, '#fff8d7', 'brush')
   c.restore()
@@ -155,7 +155,8 @@ function counters(v, game, stats) {
 
 function drawHome(v, game, now) {
   const stats = scores(game.data)
-  const target = game.destination('parts')
+  const target = lessons[game.data.parts.sprintLevel] ?
+    { index: game.data.parts.sprintLevel, poem: lessons[game.data.parts.sprintLevel].source } : game.destination('parts')
   const { tools: y, w, start, scale } = v.d
   const c = v.c
   c.save()

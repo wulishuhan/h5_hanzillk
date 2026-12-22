@@ -15,10 +15,10 @@
   const total = key => days.reduce((sum, row) => sum + (row[key] || 0), 0)
   const rate = (n, d) => d ? (100 * n / d).toFixed(1) + '%' : '暂无样本'
   console.table(days)
-  console.table(['daily', 'quiz'].map(scene => {
+  console.table(['daily', 'quiz', 'sprintLost'].map(scene => {
     const count = name => total(name + '_' + scene)
     return {
-      入口: scene === 'daily' ? '每日任务' : '每日三题结算',
+      入口: scene === 'daily' ? '每日任务' : scene === 'quiz' ? '每日三题结算' : '限时拼字续玩',
       可见: count('visible'), 点击: count('click'), 已发奖: count('earned'),
       提前退出: count('skipped'), 暂不可用: count('unavailable'),
       点击占比: rate(count('click'), count('visible')),
@@ -35,12 +35,13 @@
 | 字段 | 发生了什么 |
 | --- | --- |
 | `launch` | 游戏启动一次 |
+| `start_sprint`、`finish_sprint` | 限时拼字每次开局、通关。续玩不另计开局 |
 | `start_classic`、`start_parts` | 进入一盘经典或拼字后首次操作，重新进入后再次操作会另计一次 |
 | `finish_classic`、`finish_parts` | 本盘首次通关，补找藏字不再计数 |
 | `start_pair`、`start_flower` | 点击开始接下句或飞花令 |
 | `finish_pair`、`finish_flower` | 接下句或飞花令自然倒计时结束 |
 | `start_daily`、`finish_daily` | 打开尚未完成的每日三题算一次开始，重新进入也算。当天首次答完三题算完成 |
-| `visible_入口` | 可点击的激励视频按钮出现在画面上一次。同一入口连续重绘只记一次。入口为 `daily` 每日任务或 `quiz` 每日三题结算 |
+| `visible_入口` | 可点击的激励视频按钮出现在画面上一次。同一入口连续重绘只记一次。入口为 `daily` 每日任务、`quiz` 每日三题结算或 `sprintLost` 限时拼字续玩 |
 | `click_入口` | 玩家主动选择观看视频 |
 | `earned_入口` | 奖励已实际入账 |
 | `skipped_入口` | 观看中止或没有确认完整看完 |

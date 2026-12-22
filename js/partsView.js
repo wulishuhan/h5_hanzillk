@@ -1,4 +1,4 @@
-const { PAGE, BOOK_PAGE } = require('./game')
+const { PAGE, BOOK_PAGE, SPRINT } = require('./game')
 const { lessons, recipes } = require('./parts')
 const { ink, jade, red, gold, box, gradient, line, diamond, star, clouds, icon } = require('./art')
 
@@ -14,7 +14,7 @@ function gridPaper(v, x, y, size, filled) {
   }
 }
 
-function scroll(v, board, merging, number) {
+function scroll(v, board, merging, number, timed) {
   const c = v.c
   const { extra, boardY } = v.d
   const { lines, source, targets, blanks, bonus } = board.poem
@@ -55,7 +55,7 @@ function scroll(v, board, merging, number) {
   v.text(board.score + ' 分', 11, cy, 20, '#87451d')
   icon(c, 'book', 122, cy, 22, red)
   v.text('藏字 ' + board.hiddenCount + '/' + bonus.length, 140, cy, 19, ink, 'serif', 'left')
-  v.region('album', 167, cy, 136, 42)
+  if (!timed) v.region('album', 167, cy, 136, 42)
   return destination || [164, cy]
 }
 
@@ -106,6 +106,8 @@ function controls(v, game, drag) {
     v.text(other ? '松手拼字' : '再选一块拼字', 71, y, 20, ink)
   } else if (game.notice) {
     v.text(game.notice.text, 0, y, 21, game.fx && game.fx.type === 'wrong' ? red : jade)
+  } else if (game.sprint && !board.locked.length) {
+    v.text('拼错扣一颗心，藏字只加分不加时', 0, y, 20, jade)
   } else if (!board.index && !board.found.length) {
     v.text('拖动或点选', -122, y, 20, ink)
     for (const [x, ch] of [[-42, '氵'], [31, '青'], [150, '清']]) {
@@ -121,6 +123,10 @@ function controls(v, game, drag) {
       board.count ? '部件可以反复用，还能拼出藏字' : '拖到一起或点两块，拼字补全诗句'
     v.text(message, 0, y, 20, ink)
   }
+  if (game.sprint) {
+    v.button('shuffle', '重排', 'shuffle', 0, actionsY, 196, 54, true)
+    return
+  }
   v.button(board.done ? 'partsWin' : 'shuffle', board.done ? '成绩' : '重排',
     board.done ? 'scroll' : 'shuffle', -162, actionsY, 136, 54)
   const last = board.index === lessons.length - 1
@@ -135,14 +141,14 @@ function drawParts(v, game, now, drag, number) {
   const { fx, hint } = game
   const t = fx ? Math.max(0, Math.min(1, (now - fx.start) / fx.duration)) : 0
   const merging = fx && fx.type === 'merge'
-  const destination = scroll(v, board, merging && fx.ch, number)
+  const destination = scroll(v, board, merging && fx.ch, number, game.sprint)
   const c = v.c
   c.save()
   c.translate(-240, boardY)
   v.boardFrame()
   c.restore()
   const center = i => [(i % 4 - 1.5) * stepX, boardY + 15 + (Math.floor(i / 4) + 0.5) * stepY]
-  const first = !board.index && !board.found.length && !hint && !game.picked.length
+  const first = !game.sprint && !board.index && !board.found.length && !hint && !game.picked.length
   board.cells.forEach((ch, i) => {
     const [x, y] = center(i)
     c.save()
@@ -253,7 +259,68 @@ function levels(v, game) {
   v.levelPager(game.page, Math.ceil(lessons.length / PAGE))
 }
 
+function hearts(c, x, y, count) {
+  for (let i = 0; i < SPRINT.hearts; i++) {
+    c.save()
+    c.translate(x + (i - (SPRINT.hearts - 1) / 2) * 36, y)
+    c.beginPath()
+    c.moveTo(0, 12)
+    c.bezierCurveTo(-26, -4, -9, -20, 0, -9)
+    c.bezierCurveTo(9, -20, 26, -4, 0, 12)
+    c.fillStyle = i < count ? '#c63824' : '#d8ccba'
+    c.fill()
+    c.restore()
+  }
+}
+
+function sprintBar(v, game) {
+  const left = game.left
+  const color = left <= 15000 ? red : jade
+  box(v.c, -230, 0, 460, 48, 24, '#fff7df', '#b88c52')
+  hearts(v.c, -155, 24, game.sprint.hearts)
+  box(v.c, -80, 17, 178, 14, 7, '#e5d7b8')
+  const w = 178 * left / game.limit
+  if (w > 0) box(v.c, -80, 17, w, 14, Math.min(7, w / 2), color)
+  icon(v.c, 'clock', 130, 24, 22, color)
+  v.text(Math.ceil(left / 1000) + ' 秒', 180, 24, 20, color)
+}
+
+function sprintPanel(v, game) {
+  const { dialog, parts, sprint, goals } = game
+  const intro = dialog === 'sprintIntro'
+  const lost = dialog === 'sprintLost'
+  const won = dialog === 'sprintWon'
+  const index = intro ? game.sprintIndex : parts.index
+  const best = game.data.parts.times && game.data.parts.times[index]
+  const time = ms => (ms / 1000).toFixed(1) + ' 秒'
+  v.sourceLabel(lessons[index].source, 110)
+  hearts(v.c, 0, 164, intro ? SPRINT.hearts : sprint.hearts)
+  const heading = intro ? SPRINT.duration / 1000 + ' 秒补全诗句' : won ? '用时 ' + time(game.elapsed) :
+    '已拼 ' + parts.count + ' / ' + parts.poem.targets.length + ' 字'
+  v.text(heading, 0, 220, 32, jade, 'brush')
+  const canRevive = lost && !sprint.revived && goals.tickets > 0
+  const video = lost && game.rewardAvailable
+  const lines = intro ? ['拼错扣一颗心，重复拼字不扣心', '没有提示，藏字只加分不加时', '每局最多续玩一次，普通进度保留'] :
+    won ? [...parts.poem.lines, game.record ? '刷新本关最快纪录' : '本关最快 ' + time(best)] :
+    lost ? ['剩余 ' + Math.ceil(game.left / 1000) + ' 秒    ·    藏字 ' + parts.hiddenCount,
+      game.notice ? game.notice.text : sprint.revived ? '本局已续玩，可免费重试' :
+      game.pendingAd ? '等待播放结果' : canRevive || video ? '续玩加 15 秒，补一颗心至上限' : '可免费重试，或去每日任务领券'] :
+    ['剩余 ' + Math.ceil(game.left / 1000) + ' 秒', '拼错扣一颗心，藏字只加分', '退出挑战将返回原来的普通关卡']
+  lines.forEach((s, i) => v.text(s, 0, 273 + i * 39, won && i < 2 ? 26 : 18, i === 2 ? red : ink, won && i < 2 ? 'brush' : 'serif'))
+  if (game.pendingAd) return
+  if (video) v.button('reward', '看完视频续玩', 'video', canRevive ? -78 : 0, 388, canRevive ? 191 : 288, 52, true, 18)
+  if (canRevive) v.button('revive', video ? '用券（余 ' + goals.tickets + '）' : '用 1 张券续玩（余 ' + goals.tickets + '）',
+    video ? null : 'ticket', video ? 103 : 0, 388, video ? 142 : 288, 52, !video, 17)
+  if (intro) v.text('第 ' + (index + 1) + ' 关    ·    ' + (best ? '最快 ' + time(best) : '独立计时'), 0, 405, 18, jade)
+  const next = won && parts.index + 1 < lessons.length
+  const action = intro ? 'startSprint' : next ? 'nextSprint' : lost || won ? 'retrySprint' : 'continueSprint'
+  const label = intro ? '开始挑战' : next ? '挑战下一关' : lost || won ? '免费重试' : '继续挑战'
+  v.button(intro ? 'close' : 'exitSprint', '普通拼字', null, -88, 474, 158, 52, false, 18)
+  v.button(action, label, null, 88, 474, 158, 52, true, 18)
+}
+
 function partsPanel(v, game) {
+  if (game.dialog.startsWith('sprint')) return sprintPanel(v, game)
   if (game.dialog === 'album') return album(v, game)
   if (game.dialog === 'partsWin') return victory(v, game.parts)
   if (game.dialog === 'levels') return levels(v, game)
@@ -272,4 +339,4 @@ function partsPanel(v, game) {
   v.button('close', '知道了', null, 0, 481, 190, 50, true)
 }
 
-module.exports = { drawParts, partsPanel }
+module.exports = { drawParts, partsPanel, sprintBar }

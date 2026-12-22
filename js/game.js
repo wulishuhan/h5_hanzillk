@@ -11,6 +11,7 @@ const PAGE = 6
 const VOLUME_SIZE = 12
 const VOLUMES_PER_PAGE = 10
 const BOOK_PAGE = 8
+const SPRINT = { hearts: 3, duration: 30000, revive: 15000 }
 
 function emptySave() {
   return {
@@ -53,6 +54,8 @@ function restore(data) {
   if (Number.isInteger(data.level) && poems[data.level]) fresh.level = data.level
   if (data.parts && Array.isArray(data.parts.rounds)) {
     const { level, rounds } = data.parts
+    if (Number.isInteger(data.parts.sprintLevel) && lessons[data.parts.sprintLevel]) fresh.parts.sprintLevel = data.parts.sprintLevel
+    if (Array.isArray(data.parts.times)) fresh.parts.times = data.parts.times.slice(0, lessons.length).map(t => natural(t))
     if (Number.isInteger(level) && lessons[level]) fresh.parts.level = level
     lessons.forEach((lesson, i) => {
       if (rounds[i]) fresh.parts.rounds[i] = new PartsBoard(i, rounds[i]).save()
@@ -94,7 +97,7 @@ class Game {
   get stars() { return this.parts ? this.parts.stars : 1 + Number(!this.stats.helped) + Number(!this.stats.misses) }
   get waiting() { return !!this.trial && !this.complete && !this.puzzle.remaining.length }
   get elapsed() { return this.ms + (this.started === null ? 0 : Math.max(0, Date.now() - this.started)) }
-  get limit() { return duration + (this.trial && this.trial.extended ? 15000 : 0) }
+  get limit() { return this.sprint ? this.sprint.limit : duration + (this.trial && this.trial.extended ? 15000 : 0) }
   get left() { return Math.max(0, this.limit - this.elapsed) }
   get personalBest() { return (this.trial.extended ? this.data.extended : this.data.high)[this.mode] }
 
@@ -200,6 +203,8 @@ class Game {
 
   get rewardAvailable() {
     const ads = this.platform.ads
+    if (this.dialog === 'sprintLost') return !!(this.sprint && !this.sprint.revived &&
+      !this.pendingAd && !this.hidden && ads && ads.canReward && ads.canReward())
     const eligible = this.dialog === 'quiz'
       ? this.quiz.finished && this.quiz.done && this.wardrobe.canBonus(this.quiz.day)
       : this.dialog === 'daily' && this.goals.tickets < MAX_TICKETS
@@ -218,8 +223,12 @@ class Game {
     let status
     try { status = await this.platform.ads.reward() } catch (e) { status = 'unavailable' }
     const stamp = scene === 'quiz'
-    const granted = status === 'earned' && (stamp ? this.wardrobe.bonus(day) : this.goals.grant(1))
-    if (granted) {
+    const revive = scene === 'sprintLost'
+    const granted = status === 'earned' && (revive ? this.reviveSprint(true) :
+      stamp ? this.wardrobe.bonus(day) : this.goals.grant(1))
+    if (revive) {
+      if (!granted) this.show(status === 'skipped' ? '未看完，未续玩' : '广告暂不可用')
+    } else if (granted) {
       this.show(stamp ? '已加盖 1 枚印章' : '已获得 1 张加时券')
       if (!this.hidden) this.sound('combo')
     } else this.show(status === 'skipped' ? (stamp ? '未看完，未加盖印章' : '未完整观看，本次未发券') : '广告暂不可用，请稍后再试')
@@ -230,7 +239,8 @@ class Game {
   }
 
   advance() {
-    if (this.parts) this.partsAction('next')
+    if (this.sprint) this.startSprint(this.parts.index + 1)
+    else if (this.parts) this.partsAction('next')
     else if (this.data.level + 1 < poems.length) this.enter(this.data.level + 1)
     else this.action('levels')
   }
@@ -299,11 +309,74 @@ class Game {
     this.save()
   }
 
+  // 限时局只写独立的最快成绩，不改变普通关卡的进度、星数和字册。
+  startSprint(index) {
+    this.parts = this.puzzle = new PartsBoard(index)
+    this.resetRound()
+    this.sprint = { hearts: SPRINT.hearts, limit: SPRINT.duration, revived: false }
+    this.data.parts.sprintLevel = index
+    this.track('start', 'sprint')
+    this.save()
+    this.prepareReward()
+    if (this.hidden) this.dialog = 'sprintPause'
+    else this.begin()
+  }
+
+  stopSprint(dialog) {
+    this.ms = Math.min(this.elapsed, this.limit)
+    this.started = null
+    this.picked = []
+    this.hint = this.fx = this.notice = null
+    this.dialog = dialog
+    if (dialog === 'sprintLost' && !this.sprint.revived) this.prepareReward()
+  }
+
+  reviveSprint(video) {
+    const s = this.sprint
+    if (!s || this.dialog !== 'sprintLost' || s.revived || (!video && !this.goals.spend())) return false
+    s.revived = true
+    s.hearts = Math.min(SPRINT.hearts, s.hearts + 1)
+    s.limit += SPRINT.revive
+    this.notice = null
+    // 广告关闭与微信回到前台的顺序不固定，等待玩家点继续才重新计时。
+    this.dialog = video || this.hidden ? 'sprintPause' : null
+    this.save()
+    this.begin()
+    return true
+  }
+
+  sprintAction(name) {
+    const i = this.parts.index
+    if (name === 'exitSprint' && this.dialog) {
+      this.sprint = null
+      this.enterParts()
+    } else if (this.dialog === 'sprintLost') {
+      if (name === 'retrySprint') this.startSprint(i)
+      if (name === 'revive') this.reviveSprint(false)
+      if (name === 'reward') return this.videoReward()
+    } else if (this.dialog === 'sprintWon') {
+      if (name === 'retrySprint') this.startSprint(i)
+      if (name === 'nextSprint' && lessons[i + 1]) {
+        if (this.platform.ads && this.platform.ads.settlement) return this.afterSettlement()
+        this.startSprint(i + 1)
+      }
+    } else if (this.dialog === 'sprintPause') {
+      if (name === 'continueSprint') {
+        this.dialog = null
+        this.begin()
+      }
+    } else if (!this.dialog && !this.complete) {
+      if (name === 'pause') this.stopSprint('sprintPause')
+      if (name === 'shuffle') this.partsAction(name)
+    }
+  }
+
   // 只在松手时配对，滑过其他部件不会误拼。逐个点选和直接拖放共用判定。
   pairParts(from, to) {
     const board = this.parts
+    if (this.sprint && (this.hidden || this.complete || this.checkTime())) return
     if (!board || this.home || this.dialog || !board.cells[from] || !board.cells[to]) return
-    this.firstMove()
+    if (!this.sprint) this.firstMove()
     this.notice = this.fx = null
     const locked = board.locked.find(ch => board.cells[from] === ch || board.cells[to] === ch)
     if (locked) {
@@ -325,15 +398,31 @@ class Game {
     const match = board.combine(from, to)
     const start = Date.now()
     if (!match) {
+      if (this.sprint && --this.sprint.hearts === 0) {
+        this.stopSprint('sprintLost')
+        this.sound('miss')
+        return
+      }
       this.fx = { type: 'wrong', start, duration: 280, path: [from, to] }
-      this.show('这组不在本关字册里，换一块试试', 1400)
+      this.show(this.sprint ? '拼错了，扣一颗心' : '这组不在本关字册里，换一块试试', 1400)
       this.sound('miss')
       return
     }
     const { ch, bonus, unlock, repeated, points, more } = match
     this.goals.record(bonus ? 'bonus' : 'part', ch)
-    if (board.stars === 3) this.goals.record('star')
-    if (!done && board.done) {
+    if (this.sprint) {
+      if (board.done) {
+        this.ms = this.elapsed
+        this.started = null
+        this.track('finish', 'sprint')
+        if (lessons[board.index + 1]) this.data.parts.sprintLevel = board.index + 1
+        const times = this.data.parts.times || (this.data.parts.times = [])
+        const time = Math.max(1, this.ms)
+        this.record = !times[board.index] || time < times[board.index]
+        if (this.record) times[board.index] = time
+      }
+    } else if (board.stars === 3) this.goals.record('star')
+    if (!this.sprint && !done && board.done) {
       this.justWon = true
       this.track('finish', 'parts')
     }
@@ -349,7 +438,8 @@ class Game {
     this.fx = { type: 'merge', ch, bonus, unlock, start, duration: 760, path: [from, to], win: !done && board.done }
     const multiple = board.poem.blanks.filter(word => word === ch).length > 1
     const label = unlock ? '解锁部件' : bonus ? '藏字' : multiple ? '一字填两格' : '入诗'
-    this.show(equation + '   ' + label + ' +' + points + (more ? '，还能再拼一字' : ''), more ? 3200 : 2000)
+    const reward = label + ' +' + points + (more ? '，还能再拼一字' : '')
+    this.show(equation + '   ' + reward, more ? 3200 : 2000)
     this.sound(this.fx.win ? 'win' : bonus || unlock ? 'combo' : 'line')
     this.save()
   }
@@ -439,6 +529,11 @@ class Game {
   }
 
   checkTime() {
+    if (this.sprint && this.started !== null && !this.complete && this.left === 0) {
+      this.stopSprint('sprintLost')
+      this.sound('miss')
+      return true
+    }
     if (this.trial && !this.complete && this.left === 0) {
       this.finishChallenge()
       return true
@@ -452,7 +547,7 @@ class Game {
     this.data.wardrobe = this.wardrobe.save()
     this.data.metrics = this.metrics.save()
     if (this.parts) {
-      this.data.parts.rounds[this.parts.index] = this.parts.save()
+      if (!this.sprint) this.data.parts.rounds[this.parts.index] = this.parts.save()
     } else if (!this.trial) {
       this.data.rounds[this.data.level] = this.complete ? null :
         { routes: this.puzzle.routes, ms: this.elapsed, stats: { ...this.stats } }
@@ -467,7 +562,7 @@ class Game {
   }
 
   begin() {
-    if (!this.home && !this.parts && this.started === null && !this.hidden && !this.dialog && !this.complete) this.started = Date.now()
+    if (!this.home && (!this.parts || this.sprint) && this.started === null && !this.hidden && !this.dialog && !this.complete) this.started = Date.now()
   }
 
   setHidden(hidden) {
@@ -477,6 +572,7 @@ class Game {
       if (this.home && this.notice) this.show(this.notice.text)
     } else this.metrics.visible(null)
     if (this.checkTime()) return
+    if (hidden && this.sprint && !this.dialog && !this.complete) return this.stopSprint('sprintPause')
     if (hidden) {
       this.pause()
       if (this.trial && !this.dialog) this.dialog = 'pause'
@@ -500,6 +596,20 @@ class Game {
     }
     this.sound('tap')
     if (name === 'sound') return
+    if (this.sprint) return this.sprintAction(name)
+    if (this.home && name === 'sprintHome') {
+      const index = this.destination('parts').index
+      this.enterParts(index)
+      this.sprintIndex = this.data.parts.sprintLevel ?? index
+      this.dialog = 'sprintIntro'
+      return
+    }
+    if (!this.home && this.parts && name === 'sprintIntro') {
+      this.sprintIndex = this.parts.index
+      this.dialog = 'sprintIntro'
+      return
+    }
+    if (name === 'startSprint' && this.dialog === 'sprintIntro') return this.startSprint(this.sprintIndex)
     if (name === 'home' && this.trial && !this.complete) {
       this.pause()
       this.preview = 'home'
@@ -754,7 +864,7 @@ class Game {
       const win = this.fx.win
       this.fx = null
       if (this.parts) {
-        if (win && !this.dialog) this.dialog = 'partsWin'
+          if (win && !this.dialog) this.dialog = this.sprint ? 'sprintWon' : 'partsWin'
       } else if (this.waiting) {
         this.trial.deal()
         this.puzzle = this.trial.puzzle
@@ -763,4 +873,4 @@ class Game {
   }
 }
 
-module.exports = { Game, PAGE, BOOK_PAGE, VOLUME_SIZE, VOLUMES_PER_PAGE }
+module.exports = { Game, PAGE, BOOK_PAGE, VOLUME_SIZE, VOLUMES_PER_PAGE, SPRINT }
