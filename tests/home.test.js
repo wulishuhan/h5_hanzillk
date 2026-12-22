@@ -46,7 +46,7 @@ test('经典闯关副入口暂停计时，续玩保留原盘，完成后推荐�
   assert.equal(g.poem.title, '静夜思')
 })
 
-test('首页主按钮和部件牌始终进入拼字，经典存档不干扰续玩和选关', () => {
+test('普通拼字的续玩和选关不受经典存档干扰', () => {
   const store = platform()
   const g = new Game(store)
   g.goHome()
@@ -198,12 +198,14 @@ test('首页在小屏、微信胶囊、平板和横屏下保留操作安全区',
       images: {}, fonts: {}, reducedMotion: true
     })
     view.paint(g, Date.now())
-    for (const label of ['氵', '青', '清', '开始拼字', '拼字选关', '每日三题', '新手引导', '更多']) {
+    for (const label of ['氵', '青', '清', '普通模式', '限时模式', '第 1 关 · 不限时', '第 1 关 · 60 秒', '拼字选关', '每日三题', '新手引导', '更多']) {
       assert.ok(labels.includes(label), label)
     }
     const at = (x, y) => view.buttonAt(width / 2 + x * d.scale, d.start + y * d.scale)
-    assert.equal(at(0, d.play), 'sprintHome')
-    assert.equal(at(-143, d.tiles), 'sprintHome')
+    assert.equal(at(-111, d.play), 'normalHome')
+    assert.equal(at(111, d.play), 'sprintHome')
+    assert.ok(!at(0, d.play))
+    assert.ok(!at(-143, d.tiles))
     assert.equal(at(-140, d.tools), 'partsLevels')
     assert.equal(at(0, d.tools), 'quiz')
     assert.equal(at(140, d.tools), 'more')
@@ -289,7 +291,7 @@ test('第一次进入用真实拖动和点选练习，误触和切后台不扣�
   const h = homeLayout(screen)
   const d = layout(screen, lessons[0])
   const pos = i => [d.grid.x + (i % 4 + 0.5) * d.grid.dx, d.grid.y + (Math.floor(i / 4) + 0.5) * d.grid.dy]
-  tap(h.w / 2, h.start + h.play * h.scale)
+  tap(h.w / 2 + 111 * h.scale, h.start + h.play * h.scale)
   assert.ok(labels.includes('新手练习'))
   tap(...pos(2))
   assert.ok(labels.includes('试试两块金色的字牌'))
@@ -310,18 +312,18 @@ test('第一次进入用真实拖动和点选练习，误触和切后台不扣�
   tap(d.w / 2, d.start + d.actionsY * d.scale)
   assert.equal(store.load().metrics.days[0].start_sprint, 1)
   assert.ok(labels.includes('60 秒'))
-  assert.equal(store.load().parts.rounds[0].found.length, 0)
+  assert.deepEqual(store.load().parts.rounds, [])
 })
 
 test('跳过、重看和退出引导保留普通存档，老玩家不强制练习', () => {
   const store = platform()
   const g = new Game(store)
   g.goHome()
-  g.action('sprintHome')
+  g.action('normalHome')
   assert.ok(g.tutorial)
   g.action('skipTutorial')
-  assert.equal(g.dialog, 'sprintIntro')
-  g.action('close')
+  assert.equal(g.dialog, null)
+  assert.ok(!g.sprint)
   g.pairParts(0,6)
   const before = structuredClone(store.load().parts)
   g.action('home')
@@ -334,7 +336,24 @@ test('跳过、重看和退出引导保留普通存档，老玩家不强制练�
   store.save(old)
   const restored = new Game(store)
   restored.goHome()
-  restored.action('sprintHome')
-  assert.equal(restored.dialog, 'sprintIntro')
+  restored.action('normalHome')
+  assert.equal(restored.dialog, null)
+  assert.ok(!restored.tutorial)
   assert.deepEqual(restored.parts.found, ['清'])
+})
+
+test('新手练习完成后进入所选模式，单独重看引导后返回首页', () => {
+  for (const target of ['normalHome', 'sprintHome', 'tutorial']) {
+    const g = new Game(platform())
+    g.goHome()
+    g.action(target)
+    assert.equal(g.tutorial, target)
+    for (const [a,b] of [[0,6],[1,5],[4,2]]) g.pairParts(a,b)
+    g.action('finishTutorial')
+    assert.equal(g.home, target === 'tutorial')
+    assert.equal(!!g.sprint, target === 'sprintHome')
+    assert.equal(g.started !== null, target === 'sprintHome')
+    assert.equal(g.needsTutorial, false)
+    if (!g.home) assert.equal(g.parts.count, 0)
+  }
 })

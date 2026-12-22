@@ -314,18 +314,18 @@ class Game {
     this.save()
   }
 
-  startTutorial() {
+  startTutorial(target) {
     this.home = false
-    this.tutorial = true
+    this.tutorial = target
     this.parts = this.puzzle = new PartsBoard(0)
     this.resetRound()
   }
 
-  prepareSprint() {
-    const index = this.destination('parts').index
-    this.enterParts(index)
-    this.sprintIndex = this.data.parts.sprintLevel ?? index
-    this.dialog = 'sprintIntro'
+  playFromHome(target) {
+    if (target === 'normalHome') return this.enterParts(this.destination('parts').index)
+    this.home = false
+    this.data.active = 'parts'
+    this.startSprint(this.data.parts.sprintLevel ?? 0)
   }
 
   practice(from, to) {
@@ -651,21 +651,20 @@ class Game {
     if (this.tutorial) {
       if (!['skipTutorial', 'finishTutorial', 'home'].includes(name)) return
       if (name === 'finishTutorial' && !this.parts.done) return
+      const target = this.tutorial
       this.tutorial = false
       if (name !== 'home') this.data.tutorialDone = true
-      if (name === 'home') {
+      if (name === 'home' || target === 'tutorial') {
         if (this.data.active === 'parts') this.enterParts()
         else this.enter(this.data.level)
         return this.goHome()
       }
-      this.prepareSprint()
-      if (name === 'finishTutorial') return this.startSprint(this.sprintIndex)
-      return
+      return this.playFromHome(target)
     }
-    if (this.home && (name === 'tutorial' || (name === 'sprintHome' && this.needsTutorial))) {
-      return this.startTutorial()
+    if (this.home && name === 'tutorial') return this.startTutorial(name)
+    if (this.home && (name === 'normalHome' || name === 'sprintHome')) {
+      return this.needsTutorial ? this.startTutorial(name) : this.playFromHome(name)
     }
-    if (this.home && name === 'sprintHome') return this.prepareSprint()
     if (!this.home && this.parts && name === 'sprintIntro') {
       this.sprintIndex = this.parts.index
       this.dialog = 'sprintIntro'

@@ -2,7 +2,7 @@ const { SPRINT } = require('./game')
 const poems = require('./poems')
 const { lessons, recipes } = require('./parts')
 const { quizPanel, skinsPanel } = require('./quizView')
-const { ink, jade, red, gold, box, gradient, line, dot, diamond, clouds, icon } = require('./art')
+const { ink, jade, red, gold, box, gradient, line, dot, clouds, icon } = require('./art')
 
 const cards = [
   ['classic', '经典闯关', 'scroll'],
@@ -60,7 +60,6 @@ function partTiles(v, game, time) {
   const word = round && round.found.length ? round.found[round.found.length - 1] : '清'
   const text = recipes.get(word) + word
   const pulse = time / 390 - 1.5
-  v.region('sprintHome', 0, y, 408, 110)
   for (const x of [-74, 66]) {
     dot(c, x, y, 17, jade, '#e4bc75', 1.5)
     if (x < 0) {
@@ -90,32 +89,28 @@ function partTiles(v, game, time) {
   })
 }
 
-function playButton(v, target, beginner) {
+function playButton(v, timed, level) {
   const c = v.c
-  const { play: y } = v.d
-  v.region('sprintHome', 0, y, 336, 87)
+  const id = timed ? 'sprintHome' : 'normalHome'
+  const x = timed ? 111 : -111
+  const y = v.d.play + 14
+  const [top, bottom, edge] = timed
+    ? ['#d76131', '#a42b17', '#792719']
+    : ['#307b69', '#104c43', '#0b3934']
+  v.region(id, x, y, 206, 122)
   c.save()
-  c.translate(0, y + (v.pressed === 'sprintHome' ? 4 : 0))
-  box(c, -170, -33, 340, 82, 41, 'rgba(57,24,6,0.22)')
-  box(c, -169, -39, 338, 83, 41, '#803018', '#6c2811', 1.5)
-  box(c, -169, -43, 338, 83, 41, gradient(c, -40, 79, '#e9733e', '#a62a15'), '#f6c66b', 3)
-  box(c, -163, -37, 326, 71, 35, null, '#ffd495', 1.3)
-  for (const side of [-1, 1]) {
-    diamond(c, 127 * side, -2, 4, '#ffe3a0')
-    line(c, [side * 98, -2, side * 116, -2], '#ffce87', 1.5)
-  }
-  const action = beginner ? '开始拼字' : SPRINT.duration / 1000 + '秒拼字'
-  v.text(action, 0, 0, 42, '#892715', 'brush')
-  v.text(action, 0, -3, 42, '#fff8d7', 'brush')
+  c.translate(x, y + (v.pressed === id ? 4 : 0))
+  box(c, -102, -52, 204, 118, 25, 'rgba(60,35,15,0.18)')
+  box(c, -102, -56, 204, 118, 24, edge)
+  box(c, -102, -60, 204, 118, 24, gradient(c, -60, 118, top, bottom), '#efd099', 2)
+  box(c, -96, -54, 192, 106, 19, null, '#ffda97', 1.2)
+  v.text(timed ? '限时模式' : '普通模式', 0, -16, 36, '#fff9df', 'brush')
+  const rule = timed ? SPRINT.duration / 1000 + ' 秒' : '不限时'
+  v.text('第 ' + (level + 1) + ' 关 · ' + rule, 0, 25, 18, '#fff1cc')
   c.restore()
-  const label = beginner ? '先试拼三个字，练习不计时' : '第 ' + (target.index + 1) + ' / ' + lessons.length + ' 关  《' + target.poem.title + '》'
-  v.mist(0, y + 69, 460, 68, 0.93)
-  v.text(label, 0, y + 69, Math.min(19, 424 / label.length), '#694220')
 }
 
 function drawHome(v, game, now) {
-  const target = lessons[game.data.parts.sprintLevel] ?
-    { index: game.data.parts.sprintLevel, poem: lessons[game.data.parts.sprintLevel].source } : game.destination('parts')
   const { tools: y, w, start, scale } = v.d
   const c = v.c
   c.save()
@@ -127,7 +122,12 @@ function drawHome(v, game, now) {
   v.button('sound', '', game.data.sound ? 'sound' : 'muted', 204, 38, 48, 48)
   title(v)
   partTiles(v, game, v.platform.reducedMotion || game.dialog ? 0 : now - game.homeAt)
-  playButton(v, target, game.needsTutorial)
+  playButton(v, false, game.destination('parts').index)
+  playButton(v, true, game.data.parts.sprintLevel ?? 0)
+  if (game.needsTutorial) {
+    v.mist(0, v.d.play + 112, 430, 72, 0.93)
+    v.text('首次先练习三个字，不计时', 0, v.d.play + 112, 19, ink)
+  }
   // 一行保留常用入口，其他玩法与个人记录收进菜单。
   box(c, -210, y - 48, 420, 96, 24, 'rgba(255,250,231,0.94)', '#cda974', 1.4)
   const links = [['partsLevels', '拼字选关', 'levels'], ['quiz', '每日三题', 'daily'], ['more', '更多', null]]

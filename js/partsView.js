@@ -114,15 +114,19 @@ function controls(v, game, drag) {
     const pair = recipes.get(target)
     const first = board.cells[selected]
     let message = ['也可以依次点两块金色字牌', '拼出的“清”已经填进诗句了', '同一个字，只要拼一次',
-      '挑战有 3 颗心，拼错扣一颗'][board.count]
+      game.tutorial === 'sprintHome' ? '挑战有 3 颗心，拼错扣一颗' :
+        game.tutorial === 'normalHome' ? '普通模式不限时，拼错不扣心' : '练习完成，回首页选择模式'][board.count]
     if (game.notice) message = game.notice.text
     else if (pair && pair.includes(first)) {
       const ready = drag && drag.target !== selected && pair.includes(board.cells[drag.target])
       message = ready ? '松手拼出“' + target + '”' : '再选“' + pair.replace(first, '') + '”'
     }
     v.text(message, 0, y, 20, jade)
-    if (board.done) v.button('finishTutorial', '开始 ' + SPRINT.duration / 1000 + ' 秒挑战', null, 0, actionsY, 238, 58, true, 22)
-    else v.text('练习不计时，拼错不扣心', 0, actionsY, 18, ink)
+    if (board.done) {
+      const label = game.tutorial === 'sprintHome' ? '开始 ' + SPRINT.duration / 1000 + ' 秒挑战' :
+        game.tutorial === 'normalHome' ? '进入普通模式' : '返回首页'
+      v.button('finishTutorial', label, null, 0, actionsY, 238, 58, true, 22)
+    } else v.text('练习不计时，拼错不扣心', 0, actionsY, 18, ink)
     return
   }
   if (selected != null && !board.locked.includes(board.cells[selected])) {
