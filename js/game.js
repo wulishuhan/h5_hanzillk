@@ -489,9 +489,13 @@ class Game {
     this.fx = { type: 'merge', ch, bonus, unlock, start, duration: 760, path: [from, to], win: !done && board.done }
     const multiple = board.poem.blanks.filter(word => word === ch).length > 1
     const label = unlock ? '解锁部件' : bonus ? '藏字' : multiple ? '一字填两格' : '入诗'
-    const reward = label + ' +' + points + (more ? '，还能再拼一字' : '')
+    const collected = !this.sprint && !more && !board.locked.length && [a, b].find(part => {
+      const family = board.family(part)
+      return family && family.slots.length >= 3 && !family.missing
+    })
+    const reward = (collected ? '“' + collected + '”已集齐' : label) + ' +' + points + (more ? '，还能再拼一字' : '')
     this.show(equation + '   ' + reward, more ? 3200 : 2000)
-    this.sound(this.fx.win ? 'win' : bonus || unlock ? 'combo' : 'line')
+    this.sound(this.fx.win ? 'win' : bonus || unlock || collected ? 'combo' : 'line')
     this.save()
   }
 

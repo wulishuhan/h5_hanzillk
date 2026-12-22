@@ -116,6 +116,25 @@ function merge(v, board, fx, t, center, target) {
   c.restore()
 }
 
+function collection(v, slots, x, y, span) {
+  const step = Math.min(47, span / slots.length)
+  const size = step - 5
+  slots.forEach((ch, i) => {
+    const cx = x + (i - (slots.length - 1) / 2) * step
+    box(v.c, cx - size / 2, y - size / 2, size, size, 6,
+      ch ? jade : '#fff8e4', ch ? '#d5af62' : '#c69754', 1.3)
+    v.text(ch || '？', cx, y, size * 0.77, ch ? '#ffefbe' : '#a16033', 'brush')
+  })
+}
+
+function familyRow(v, group, y) {
+  const { part, slots, missing } = group
+  const width = Math.min(290, slots.length * 47)
+  v.text(part, -width / 2 - 40, y, 36, jade, 'brush')
+  v.text((slots.length - missing) + ' / ' + slots.length, -width / 2 + 10, y, 19, ink)
+  collection(v, slots, 61, y, width)
+}
+
 function controls(v, game, drag) {
   const { messageY: y, actionsY } = v.d
   const board = game.parts
@@ -147,8 +166,12 @@ function controls(v, game, drag) {
   }
   if (selected != null && !board.locked.includes(board.cells[selected])) {
     const other = drag && drag.target !== selected ? board.cells[drag.target] : null
-    v.text(board.cells[selected] + '  +  ' + (other || '？'), -87, y, 30, jade, 'brush')
-    v.text(other ? '松手拼字' : '再选一块拼字', 71, y, 20, ink)
+    const group = !other && !game.sprint && board.family(board.cells[selected])
+    if (group) familyRow(v, group, y)
+    else {
+      v.text(board.cells[selected] + '  +  ' + (other || '？'), -87, y, 30, jade, 'brush')
+      v.text(other ? '松手拼字' : '再选一块拼字', 71, y, 20, ink)
+    }
   } else if (game.notice) {
     v.text(game.notice.text, 0, y, 21, game.fx && game.fx.type === 'wrong' ? red : jade)
   } else if (board.locked.length) {
@@ -156,7 +179,9 @@ function controls(v, game, drag) {
   } else {
     const message = complete ? '本关字册已集齐' : board.done ? '还能找藏字' :
       board.count ? '部件可以重复使用' : '拖动或点选两块拼字'
-    v.text(message, 0, y, 20, ink)
+    const group = !game.sprint && !game.hint && board.nextFamily()
+    if (group) familyRow(v, group, y)
+    else v.text(message, 0, y, 20, ink)
   }
   if (game.sprint) {
     v.button('shuffle', '重排', 'shuffle', 0, actionsY, 196, 54, true)
@@ -346,22 +371,28 @@ function sprintPanel(v, game) {
   const index = intro ? game.sprintIndex : parts.index
   const best = game.data.parts.times && game.data.parts.times[index]
   const time = ms => (ms / 1000).toFixed(1) + ' 秒'
-  v.sourceLabel(lessons[index].source, 110)
-  hearts(v.c, 0, 164, intro ? SPRINT.hearts : sprint.hearts)
-  const heading = intro ? SPRINT.duration / 1000 + ' 秒补全诗句' : won ? '用时 ' + time(game.elapsed) :
-    '已拼 ' + parts.count + ' / ' + parts.poem.targets.length + ' 字'
-  v.text(heading, 0, 220, 32, jade, 'brush')
   const canRevive = lost && !sprint.revived && goals.tickets > 0
   const video = lost && game.rewardAvailable
+  const spread = lost && !canRevive && !video && !game.pendingAd ? 16 : 0
+  v.sourceLabel(lessons[index].source, 110 + spread)
+  if (lost) collection(v, parts.poem.targets.map(ch => parts.found.includes(ch) ? ch : null), 0, 164 + spread * 2, 300)
+  else hearts(v.c, 0, 164, intro ? SPRINT.hearts : sprint.hearts)
+  const heading = intro ? SPRINT.duration / 1000 + ' 秒补全诗句' : won ? '用时 ' + time(game.elapsed) :
+    lost && parts.count ? '还差 ' + (parts.poem.targets.length - parts.count) + ' 个字' :
+      '已拼 ' + parts.count + ' / ' + parts.poem.targets.length + ' 字'
+  v.text(heading, 0, 220 + spread * 3, 32, jade, 'brush')
+  const benefit = lost && (canRevive || video)
+    ? '保留进度，加 ' + SPRINT.revive / 1000 + ' 秒' + (sprint.hearts < SPRINT.hearts ? '和一颗心' : '')
+    : '可免费重试，或去每日任务领券'
   const lines = intro ? ['拼错扣一颗心，重复拼字不扣心', '没有提示，藏字只加分不加时', '每局最多续玩一次，普通进度保留'] :
     won ? [...parts.poem.lines, game.record ? '刷新本关最快纪录' : '本关最快 ' + time(best)] :
     lost ? ['剩余 ' + Math.ceil(game.left / 1000) + ' 秒    ·    藏字 ' + parts.hiddenCount,
       game.notice ? game.notice.text : sprint.revived ? '本局已续玩，可免费重试' :
-      game.pendingAd ? '等待播放结果' : canRevive || video ? '续玩加 15 秒，补一颗心至上限' : '可免费重试，或去每日任务领券'] :
+      game.pendingAd ? '等待播放结果' : benefit] :
     ['剩余 ' + Math.ceil(game.left / 1000) + ' 秒', '拼错扣一颗心，藏字只加分', '退出挑战将返回原来的普通关卡']
-  lines.forEach((s, i) => v.text(s, 0, 273 + i * 39, won && i < 2 ? 26 : 18, i === 2 ? red : ink, won && i < 2 ? 'brush' : 'serif'))
+  lines.forEach((s, i) => v.text(s, 0, 273 + spread * 4 + i * 39, won && i < 2 ? 26 : 18, i === 2 ? red : ink, won && i < 2 ? 'brush' : 'serif'))
   if (game.pendingAd) return
-  if (video) v.button('reward', '看完视频续玩', 'video', canRevive ? -78 : 0, 388, canRevive ? 191 : 288, 52, true, 18)
+  if (video) v.button('reward', '看完广告续玩', 'video', canRevive ? -78 : 0, 388, canRevive ? 191 : 288, 52, true, 18)
   if (canRevive) v.button('revive', video ? '用券（余 ' + goals.tickets + '）' : '用 1 张券续玩（余 ' + goals.tickets + '）',
     video ? null : 'ticket', video ? 103 : 0, 388, video ? 142 : 288, 52, !video, 17)
   if (intro) v.text('第 ' + (index + 1) + ' 关    ·    ' + (best ? '最快 ' + time(best) : '独立计时'), 0, 405, 18, jade)

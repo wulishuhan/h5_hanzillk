@@ -109,6 +109,27 @@ class PartsBoard {
 
   shuffle() { this.cells = shuffled(this.cells, Math.random) }
 
+  // 只统计当前能用的组合。解锁后再计入新字，不提前透露答案。
+  family(part) {
+    const locked = this.locked
+    const words = this.words.filter(ch => {
+      const pair = recipes.get(ch)
+      return pair.includes(part) && !locked.some(piece => pair.includes(piece))
+    })
+    if (words.length < 2) return null
+    const slots = words.map(ch => this.found.includes(ch) ? ch : null)
+    return { part, slots, missing: slots.filter(ch => !ch).length }
+  }
+
+  // 沿用刚拼出的字，优先展示还可以继续组合的部件。
+  nextFamily() {
+    if (!this.found.length) return null
+    const pair = recipes.get(this.found[this.found.length - 1])
+    return Array.from(pair, ch => this.family(ch))
+      .filter(group => group && group.missing)
+      .sort((a,b) => b.missing - a.missing)[0] || null
+  }
+
   hint(selected) {
     const pool = this.locked.length ? this.locked : this.done ? this.poem.bonus : this.poem.targets
     const missing = pool.filter(ch => !this.found.includes(ch))

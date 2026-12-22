@@ -208,7 +208,9 @@ test('真实触摸路径可从首页开局、超时、点击视频并恢复，�
   const { homeLayout, layout } = require('../js/layout')
   const screen = { width: 390, height: 844, top: 88, bottom: 34, ratio: 1 }
   const gradient = () => ({ addColorStop() {} })
-  const ctx = new Proxy({ createLinearGradient: gradient, createRadialGradient: gradient },
+  const labels = []
+  const ctx = new Proxy({ createLinearGradient: gradient, createRadialGradient: gradient,
+    fillText(label) { labels.push(label) } },
     { get: (obj, key) => obj[key] || (() => {}) })
   let saved
   let watches = 0
@@ -226,6 +228,9 @@ test('真实触摸路径可从首页开局、超时、点击视频并恢复，�
   app.render()
   app.render()
   assert.equal(saved.metrics.days[0].visible_sprintLost, 1)
+  assert.ok(labels.includes('保留进度，加 15 秒'))
+  assert.ok(labels.includes('看完广告续玩'))
+  assert.ok(labels.includes('免费重试'))
   assert.equal(watches, 0)
   panel(0, 388)
   await Promise.resolve()

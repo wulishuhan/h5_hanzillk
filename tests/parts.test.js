@@ -14,6 +14,38 @@ function path(board, ch) {
   return [board.cells.indexOf(a), board.cells.lastIndexOf(b)]
 }
 
+test('青能反复拼四字，收集进度随存档恢复，不消耗提示', () => {
+  const board = new PartsBoard(0)
+  assert.deepEqual(board.family('青').slots, [null,null,null,null])
+  board.combine(...path(board, '清'))
+  board.combine(...path(board, '清'))
+  assert.equal(board.nextFamily().part, '青')
+  board.shuffle()
+  const restored = new PartsBoard(0, board.save())
+  assert.deepEqual(restored.family('青').slots, ['清',null,null,null])
+  for (const word of '晴情请') restored.combine(...path(restored, word))
+  assert.equal(restored.family('青').missing, 0)
+  assert.equal(restored.helped, false)
+  assert.equal(restored.count, 1)
+})
+
+test('各关只显示可用部件，收集栏不提前展示答案', () => {
+  lessons.forEach((lesson, i) => {
+    const board = new PartsBoard(i)
+    for (const part of board.cells) {
+      const group = board.family(part)
+      if (board.locked.includes(part)) assert.equal(group, null)
+      if (group) {
+        assert.ok(group.slots.length > 1 && group.slots.length <= 9)
+        assert.ok(group.slots.every(ch => ch === null))
+      }
+    }
+    for (const word of board.words) board.combine(...path(board,word))
+    assert.equal(board.nextFamily(), null)
+    for (const part of board.cells) assert.equal(board.family(part)?.missing || 0, 0)
+  })
+})
+
 test('240 关正反顺序均能拼完每个入诗字、解锁部件和藏字，反复重排后仍可集齐', () => {
   assert.equal(lessons.length, 240)
   assert.equal(lessons.slice(0, 120).filter(s => s.unlocks.length).length, 70)
