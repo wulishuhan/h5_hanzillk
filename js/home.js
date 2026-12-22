@@ -2,7 +2,7 @@ const { SPRINT } = require('./game')
 const poems = require('./poems')
 const { lessons, recipes } = require('./parts')
 const { quizPanel, skinsPanel } = require('./quizView')
-const { ink, jade, red, gold, box, gradient, line, dot, clouds, icon } = require('./art')
+const { ink, jade, red, gold, box, gradient, line, dot, diamond, clouds, icon } = require('./art')
 
 const cards = [
   ['classic', '经典闯关', 'scroll'],
@@ -28,27 +28,49 @@ function sprite(v, i, x, y, size) {
   v.c.drawImage(atlas, i % 2 * half, Math.floor(i / 2) * half, half, half, x - size / 2, y - size / 2, size, size)
 }
 
+function flock(c, x, y, color) {
+  for (const [dx, dy, s] of [[0,0,1], [19,-9,.68], [-16,7,.52]]) {
+    c.save()
+    c.translate(x + dx, y + dy)
+    c.scale(s,s)
+    c.beginPath()
+    c.moveTo(-10,-4)
+    c.quadraticCurveTo(-3,-4,0,0)
+    c.quadraticCurveTo(3,-6,11,-7)
+    c.quadraticCurveTo(4,-4,0,3)
+    c.quadraticCurveTo(-4,-2,-10,-4)
+    c.fillStyle = color
+    c.fill()
+    c.restore()
+  }
+}
+
 function title(v) {
   const { title: y } = v.d
   const c = v.c
   v.mist(0, y, 588, 166, 0.81)
-  const offsets = [0, -5, 1, -3, 2]
+  flock(c, 94, y - 55, '#76563b')
+  const offsets = [4, -6, 4, -3, 1]
   Array.from('汉字连连看').forEach((ch, i) => {
-    const x = (i - 2) * 73 - 17
+    const x = (i - 2) * 78 - 16
+    const size = [93,97,82,83,94][i]
     c.save()
     c.translate(x, y + offsets[i])
     c.rotate([-.08, .03, -.05, .04, -.04][i])
-    v.text(ch, 0, 4, 81, '#fff7d6', 'brush')
-    v.text(ch, 0, 0, 81, v.style.ink, 'brush')
+    v.text(ch, 0, 4, size, '#fff7d6', 'brush')
+    v.text(ch, 0, 0, size, v.style.ink, 'brush')
     c.restore()
   })
   c.save()
-  c.translate(186, y - 5)
+  c.translate(202, y - 5)
   c.rotate(-0.07)
   box(c, -13, -35, 26, 70, 4, red)
   box(c, -10.5, -32, 21, 64, 2, null, '#ffdfad')
   Array.from('古诗词').forEach((ch, i) => v.text(ch, 0, (i - 1) * 20, 18, '#fff1cc', 'brush'))
   c.restore()
+  v.mist(0, y + 68, 310, 63, 0.86)
+  clouds(c, 0, y + 68, 71, '#b7823d')
+  Array.from('偏旁拼字').forEach((ch,i) => v.text(ch, (i - 1.5) * 32, y + 68, 22, '#874421'))
 }
 
 function partTiles(v, game, time) {
@@ -61,19 +83,19 @@ function partTiles(v, game, time) {
   const text = recipes.get(word) + word
   const pulse = time / 390 - 1.5
   for (const x of [-74, 66]) {
-    dot(c, x, y, 17, jade, '#e4bc75', 1.5)
+    v.mist(x, y, 82, 72, 0.94)
     if (x < 0) {
-      line(c, [x - 8, y, x + 8, y], '#fff2cd', 3)
-      line(c, [x, y - 8, x, y + 8], '#fff2cd', 3)
+      line(c, [x - 10, y, x + 10, y], jade, 3.5)
+      line(c, [x, y - 10, x, y + 10], jade, 3.5)
     } else {
-      for (const dy of [-3, 3]) line(c, [x - 8, y + dy, x + 8, y + dy], '#fff2cd', 3)
+      for (const dy of [-4, 4]) line(c, [x - 10, y + dy, x + 10, y + dy], jade, 3.5)
     }
   }
   text.split('').forEach((ch, i) => {
-    const size = i === 2 ? 88 : 78
+    const size = i === 2 ? 102 : 87
     const lift = Math.max(0, 1 - Math.abs(pulse - i))
     c.save()
-    c.translate([-143, -5, 142][i], y - 6 * lift)
+    c.translate([-150, -5, 148][i], y - 6 * lift)
     c.rotate([-.07, .04, .06][i])
     c.shadowBlur = 7 * v.platform.screen.ratio
     c.shadowOffsetY = 5 * v.platform.screen.ratio
@@ -84,29 +106,110 @@ function partTiles(v, game, time) {
     box(c, -size / 2, -size * 0.59, size, size * 1.06, 10,
       gradient(c, -size / 2, size, v.style.paper, i === 2 || lift > 0.25 ? '#ffda7d' : v.style.shade), '#c0914d')
     box(c, -size / 2 + 4, -size * 0.59 + 4, size - 8, size * 1.06 - 8, 7, null, '#d4af6f')
+    if (i === 2) {
+      for (const [dx,dy,r] of [[-56,-35,6],[52,-54,9],[65,-38,4],[48,48,5]]) {
+        diamond(c, dx, dy, r, '#fff6cc')
+        diamond(c, dx, dy, r * .64, '#dc9232')
+      }
+    }
     v.text(ch, 0, -3, size * 0.76, i === 2 || lift > 0.5 ? red : v.style.ink, 'brush')
     c.restore()
   })
+}
+
+// 两枚题签共用远山轮廓，亭与鹤分别表示静与动。
+function landscape(c, timed, base) {
+  const light = '#ffe4a3'
+  dot(c, timed ? 25 : -29, -54, 22, gradient(c, -76, 44, '#fff3be', '#e9a653'))
+  for (const [points, color] of [
+    [[-106,-58,-79,-49,-56,-64,-33,-52,-15,-46,12,-63,40,-43,70,-65,104,-45], 'rgba(255,232,169,.28)'],
+    [[-106,-51,-79,-60,-51,-41,-32,-45,-12,-39,20,-49,45,-42,75,-56,104,-63], 'rgba(255,219,137,.40)'],
+    [[-106,-52,-83,-44,-68,-48,-36,-34,-12,-31,21,-38,44,-35,75,-48,104,-42], base]
+  ]) {
+    c.beginPath()
+    c.moveTo(points[0], points[1])
+    for (let i=2; i<points.length; i+=2) {
+      c.quadraticCurveTo(points[i]-12,points[i+1]+1,points[i],points[i+1])
+    }
+    c.lineTo(106,0)
+    c.lineTo(-106,0)
+    c.fillStyle = color
+    c.fill()
+  }
+  if (timed) {
+    c.save()
+    c.translate(-9,-54)
+    c.rotate(-.23)
+    line(c, [-40,2,-8,2,-43,6], '#70271c', 1.6)
+    line(c, [-11,1,30,0,40,-3,53,-2], '#69251c', 2.2)
+    c.fillStyle = '#fffae2'
+    c.beginPath()
+    c.moveTo(-20,0)
+    c.quadraticCurveTo(-12,-5,0,-4)
+    c.bezierCurveTo(-19,-14,-11,-32,-35,-39,-2,-36,-9,-19,16,-4)
+    c.quadraticCurveTo(31,-1,39,-6)
+    c.lineTo(43,-3)
+    c.quadraticCurveTo(26,4,10,3)
+    c.quadraticCurveTo(0,9,-20,0)
+    c.fill()
+    c.fillStyle = '#522a22'
+    c.beginPath()
+    c.moveTo(-9,-9)
+    c.quadraticCurveTo(-14,-32,-35,-39)
+    c.lineTo(-29,-32)
+    c.lineTo(-34,-34)
+    c.lineTo(-22,-23)
+    c.lineTo(-30,-26)
+    c.lineTo(-15,-16)
+    c.lineTo(-23,-18)
+    c.fill()
+    dot(c,40,-6,2.5,'#bd3021')
+    c.restore()
+    for (const [x,y,w] of [[-83,-65,24],[-73,-60,31],[48,-58,23]]) line(c,[x,y,x+w,y],light,1.3)
+  } else {
+    flock(c,-44,-58,base)
+    c.save()
+    c.translate(18,-38)
+    for (const x of [-15,-7,7,15]) line(c,[x,-17,x,1],base,3)
+    line(c,[-21,1,21,1],base,4)
+    line(c,[-18,-5,18,-5],base,1.5)
+    line(c,[0,-35,0,-25],base,2)
+    c.beginPath()
+    c.moveTo(-28,-23)
+    c.quadraticCurveTo(-16,-17,0,-31)
+    c.quadraticCurveTo(16,-17,28,-23)
+    c.quadraticCurveTo(22,-12,0,-16)
+    c.quadraticCurveTo(-22,-12,-28,-23)
+    c.fillStyle = base
+    c.fill()
+    line(c,[-20,-20,0,-22,20,-20],light,1)
+    c.restore()
+  }
 }
 
 function playButton(v, timed, level) {
   const c = v.c
   const id = timed ? 'sprintHome' : 'normalHome'
   const x = timed ? 111 : -111
-  const y = v.d.play + 14
+  const y = v.d.play
   const [top, bottom, edge] = timed
-    ? ['#d76131', '#a42b17', '#792719']
-    : ['#307b69', '#104c43', '#0b3934']
-  v.region(id, x, y, 206, 122)
+    ? ['#f2984b', '#a22919', '#782313']
+    : ['#60b9aa', '#104c43', '#0b3934']
+  v.region(id, x, y, 206, 180)
   c.save()
   c.translate(x, y + (v.pressed === id ? 4 : 0))
-  box(c, -102, -52, 204, 118, 25, 'rgba(60,35,15,0.18)')
-  box(c, -102, -56, 204, 118, 24, edge)
-  box(c, -102, -60, 204, 118, 24, gradient(c, -60, 118, top, bottom), '#efd099', 2)
-  box(c, -96, -54, 192, 106, 19, null, '#ffda97', 1.2)
-  v.text(timed ? '限时模式' : '普通模式', 0, -16, 36, '#fff9df', 'brush')
+  box(c, -103, -81, 206, 182, 24, 'rgba(60,35,15,0.2)')
+  box(c, -103, -85, 206, 180, 24, edge)
+  box(c, -103, -90, 206, 180, 24, gradient(c, -90, 90, top, bottom), '#ffe2a4', 2)
+  c.save()
+  c.clip()
+  landscape(c, timed, bottom)
+  c.restore()
+  box(c, -97, -84, 194, 168, 19, null, '#ffda97', 1.3)
+  v.text(timed ? '限时模式' : '普通模式', 0, 9, 39, '#fff9df', 'brush')
+  box(c,-85,36,170,37,18,edge)
   const rule = timed ? SPRINT.duration / 1000 + ' 秒' : '不限时'
-  v.text('第 ' + (level + 1) + ' 关 · ' + rule, 0, 25, 18, '#fff1cc')
+  v.text('第 ' + (level + 1) + ' 关 · ' + rule, 0, 54, 19, '#ffedbd')
   c.restore()
 }
 
@@ -115,25 +218,33 @@ function drawHome(v, game, now) {
   const c = v.c
   c.save()
   v.space(w / 2, start, scale)
-  v.mist(-160, 38, 258, 100, 0.86)
-  v.region('tutorial', -157, 38, 145, 58)
-  icon(c, 'help', -208, 38, 24, jade)
-  v.text('新手引导', -146, 38, 19, jade)
-  v.button('sound', '', game.data.sound ? 'sound' : 'muted', 204, 38, 48, 48)
+  v.button('tutorial', '新手引导', 'help', -149, 38, 146, 49, false, 19)
+  v.button('sound', '', game.data.sound ? 'sound' : 'muted', 197, 38, 49, 49)
   title(v)
   partTiles(v, game, v.platform.reducedMotion || game.dialog ? 0 : now - game.homeAt)
   playButton(v, false, game.destination('parts').index)
   playButton(v, true, game.data.parts.sprintLevel ?? 0)
   if (game.needsTutorial) {
-    v.mist(0, v.d.play + 112, 430, 72, 0.93)
-    v.text('首次先练习三个字，不计时', 0, v.d.play + 112, 19, ink)
+    v.mist(0, v.d.play + 133, 460, 83, 0.99)
+    v.text('首次先练习三个字，不计时', 0, v.d.play + 133, 19, ink)
   }
   // 一行保留常用入口，其他玩法与个人记录收进菜单。
-  box(c, -210, y - 48, 420, 96, 24, 'rgba(255,250,231,0.94)', '#cda974', 1.4)
+  box(c, -212, y - 43, 424, 93, 4, 'rgba(81,47,18,0.21)')
+  box(c, -212, y - 47, 424, 94, 3, gradient(c, y-47,94,'#fffbec','#f7e6be'), '#b28953', 1.4)
+  box(c, -207, y - 42, 414, 84, 2, null, '#dcb679')
+  for (const x of [-212,212]) {
+    box(c, x-5, y-55, 10, 110, 3, '#60402a')
+    box(c, x-8, y-49, 16, 98, 3, jade, ink)
+    line(c, [x-3,y-47,x-3,y+47], '#61947a', 2)
+    for (const dy of [-43,43]) box(c, x-8, y+dy-3, 16, 6, 1, '#e6b361', '#9c7337')
+  }
   const links = [['partsLevels', '拼字选关', 'levels'], ['quiz', '每日三题', 'daily'], ['more', '更多', null]]
   links.forEach(([id, label, symbol], i) => {
     const x = (i - 1) * 140
-    if (i) line(c, [x - 70, y - 25, x - 70, y + 25], '#dbcaab')
+    if (i) {
+      line(c, [x - 70, y - 25, x - 70, y + 25], '#ceae77')
+      diamond(c,x-70,y,3.5,gold)
+    }
     v.region(id, x, y, 138, 96)
     if (symbol) icon(c, symbol, x, y - 14, 29, jade)
     else for (const k of [-1, 0, 1]) dot(c, x + k * 12, y - 14, 3.5, jade)

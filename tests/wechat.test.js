@@ -20,7 +20,7 @@ test('模拟微信的触摸、切后台、屏幕变化和资源加载', t => {
   }
   for (const method of ['save', 'restore', 'translate', 'scale', 'rotate', 'fillRect', 'beginPath',
     'lineTo', 'moveTo', 'bezierCurveTo', 'quadraticCurveTo', 'closePath', 'arc', 'fill', 'stroke',
-    'drawImage']) context[method] = () => {}
+    'clip', 'drawImage']) context[method] = () => {}
   const canvas = { getContext: () => context }
   const checkAsset = name => assert.ok(fs.existsSync(path.resolve(root, name)), name)
   global.wx = {

@@ -23,8 +23,15 @@ function scroll(v, board, merging, number, game) {
   const title = game.tutorial ? '清明  ·  杜牧' : '第' + number + '关  ·  ' + source.author
   if (!game.sprint) {
     if (game.tutorial) {
+      line(c, [-72,26,72,26], '#ba995d', 2)
       for (let i = 0; i < 3; i++) {
-        box(c, i * 76 - 107, 23, 62, 7, 3, i < board.count ? jade : i === board.count ? gold : '#ddcfb4')
+        const x = (i - 1) * 72
+        const done = i < board.count
+        const color = done ? jade : i === board.count ? red : '#fff6df'
+        box(c, x-19, 7, 38, 38, 7, color, '#c69d5c', 1.5)
+        box(c, x-16, 10, 32, 32, 5, null, '#ffdf9d')
+        v.text(done ? board.poem.targets[i] : String(i+1), x, 26, done ? 27 : 21,
+          i <= board.count ? '#fff7de' : '#89663b', done ? 'brush' : 'serif')
       }
     } else v.text(source.title, 0, 26, Math.min(32, 400 / source.title.length), jade, 'brush')
   }
@@ -62,6 +69,12 @@ function scroll(v, board, merging, number, game) {
     return destination
   }
   v.text('填空 ' + board.filled + '/' + blanks.length, -205, cy, 19, jade, 'serif', 'left')
+  const gap = Math.min(35, 148 / blanks.length)
+  for (let i = 0; i < blanks.length; i++) {
+    const x = (i - (blanks.length - 1) / 2) * gap
+    diamond(c, x, cy, 7, gold)
+    diamond(c, x, cy, 5.5, i < board.filled ? jade : '#fffae6')
+  }
   const status = game.sprint ? board.score + ' 分' : '藏字 ' + board.hiddenCount + '/' + bonus.length
   v.text(status, 205, cy, 19, ink, 'serif', 'right')
   if (!game.sprint) v.region('album', 167, cy, 136, 42)
@@ -126,7 +139,10 @@ function controls(v, game, drag) {
       const label = game.tutorial === 'sprintHome' ? '开始 ' + SPRINT.duration / 1000 + ' 秒挑战' :
         game.tutorial === 'normalHome' ? '进入普通模式' : '返回首页'
       v.button('finishTutorial', label, null, 0, actionsY, 238, 58, true, 22)
-    } else v.text('练习不计时，拼错不扣心', 0, actionsY, 18, ink)
+    } else {
+      v.mist(0, actionsY, 456, 74, 1)
+      v.text('练习不计时，拼错不扣心', 0, actionsY, 18, ink)
+    }
     return
   }
   if (selected != null && !board.locked.includes(board.cells[selected])) {
@@ -190,6 +206,22 @@ function drawParts(v, game, now, drag, number) {
     }
     c.restore()
   })
+  if (guidedPair && !drag && !merging && !game.picked.length) {
+    const [a,b] = Array.from(guidedPair, ch => center(board.cells.indexOf(ch)))
+    const length = Math.hypot(b[0]-a[0], b[1]-a[1])
+    c.save()
+    c.translate(a[0],a[1])
+    c.rotate(Math.atan2(b[1]-a[1], b[0]-a[0]))
+    for (let x=38; x<length-52; x+=14) {
+      diamond(c, x, 0, 5, '#fff4cc')
+      diamond(c, x, 0, 3, red)
+    }
+    const tip = length - 36
+    for (const [color,width] of [['#fff4cc',9],[red,5]]) {
+      line(c, [tip-10,-10,tip,0,tip-10,10], color, width)
+    }
+    c.restore()
+  }
   controls(v, game, drag)
   if (merging) merge(v, board, fx, t, center, fx.unlock ? center(board.cells.indexOf(fx.ch)) : destination)
   if (drag && drag.moved && !board.locked.includes(board.cells[drag.part])) {
