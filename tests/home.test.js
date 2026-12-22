@@ -199,7 +199,7 @@ test('首页在小屏、微信胶囊、平板和横屏下保留操作安全区',
       images: {}, fonts: {}, reducedMotion: true
     })
     view.paint(g, Date.now())
-    for (const label of ['氵', '青', '清', '30秒拼字', '拼字选关', '第 1 / ' + lessons.length + ' 关  《清明》']) {
+    for (const label of ['氵', '青', '清', '60秒拼字', '拼字选关', '第 1 / ' + lessons.length + ' 关  《清明》']) {
       assert.ok(labels.includes(label), label)
     }
     const at = (x, y) => view.buttonAt(width / 2 + x * d.scale, d.start + y * d.scale)

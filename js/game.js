@@ -11,7 +11,7 @@ const PAGE = 6
 const VOLUME_SIZE = 12
 const VOLUMES_PER_PAGE = 10
 const BOOK_PAGE = 8
-const SPRINT = { hearts: 3, duration: 30000, revive: 15000 }
+const SPRINT = { hearts: 3, duration: 60000, revive: 15000 }
 
 function emptySave() {
   return {

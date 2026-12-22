@@ -52,7 +52,7 @@ test('模拟微信的触摸、切后台、屏幕变化和资源加载', t => {
   t.after(() => { if (events.Hide) events.Hide(); delete global.wx })
   require('../game')
   assert.equal(canvas.width, 1170)
-  assert.ok(labels.includes('30秒拼字'))
+  assert.ok(labels.includes('60秒拼字'))
   const tap = (clientX, clientY) => {
     const event = { changedTouches: [{ clientX, clientY, identifier: 7 }] }
     events.TouchStart(event)

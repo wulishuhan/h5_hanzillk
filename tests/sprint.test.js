@@ -23,12 +23,12 @@ function run(t, index = 0) {
 
 test('限时拼字仅错误组合扣心，重复藏字不叠加时间，重试满心', t => {
   const { g, match } = run(t)
-  assert.equal(g.left, 30000)
+  assert.equal(g.left, 60000)
   g.pairParts(0, 0)
   g.pairParts(0, 0)
   match('晴')
   match('晴')
-  assert.equal(g.left, 30000)
+  assert.equal(g.left, 60000)
   assert.equal(g.sprint.hearts, 3)
   for (let i = 2; i >= 0; i--) {
     g.pairParts(0, 1)
@@ -39,7 +39,7 @@ test('限时拼字仅错误组合扣心，重复藏字不叠加时间，重试�
   assert.equal(g.dialog, 'sprintLost')
   g.action('retrySprint')
   assert.equal(g.sprint.hearts, 3)
-  assert.equal(g.left, 30000)
+  assert.equal(g.left, 60000)
   assert.deepEqual(g.parts.found, [])
 })
 
@@ -55,9 +55,9 @@ test('切后台和手动暂停冻结倒计时，超时只可用一次券', t => 
   g.action('continueSprint')
   g.action('pause')
   advance(20000)
-  assert.equal(g.left, 28000)
+  assert.equal(g.left, 58000)
   g.action('continueSprint')
-  advance(28000)
+  advance(58000)
   assert.equal(g.dialog, 'sprintLost')
   g.action('revive')
   g.action('revive')
@@ -79,18 +79,18 @@ test('普通局中途进挑战，最后一毫秒通关、连闯、退出保留�
   g.action('sprintIntro')
   g.action('startSprint')
   assert.equal(g.parts.count, 0)
-  advance(29999)
+  advance(59999)
   for (const w of g.parts.poem.targets) match(w)
   advance(2000)
   assert.equal(g.dialog, 'sprintWon')
   g.action('nextSprint')
   assert.equal(g.parts.index, 1)
-  assert.equal(g.left, 30000)
+  assert.equal(g.left, 60000)
   g.action('pause')
   g.action('exitSprint')
   assert.deepEqual(g.parts.found, ['明'])
   assert.deepEqual(platform.load().parts.rounds, normal)
-  assert.equal(new Game(platform).data.parts.times[0], 29999)
+  assert.equal(new Game(platform).data.parts.times[0], 59999)
 })
 
 test('限时拼字所有关卡可解，锁定部件不扣心，末关不会越界', t => {
@@ -135,7 +135,7 @@ test('小屏挑战入口、暂停、复活与结算按钮可点且不露出常�
   assert.ok(buttons().includes('nextSprint'))
 })
 
-test('首页主按钮进入30秒挑战，连闯进度独立保存，普通拼字可继续', t => {
+test('首页主按钮进入60秒挑战，连闯进度独立保存，普通拼字可继续', t => {
   const { g, match, platform, advance } = run(t)
   g.action('pause')
   g.action('exitSprint')
@@ -144,7 +144,7 @@ test('首页主按钮进入30秒挑战，连闯进度独立保存，普通拼字
   g.action('sprintHome')
   assert.equal(g.dialog, 'sprintIntro')
   g.action('startSprint')
-  assert.equal(g.left, 30000)
+  assert.equal(g.left, 60000)
   for (const ch of g.parts.poem.targets) match(ch)
   advance(1000)
   const next = new Game(platform)
@@ -166,7 +166,7 @@ test('超时续玩仅完整观看后生效，切后台、连点和再用券不�
   }}
   g.goals.grant(1)
   match('清')
-  advance(30000)
+  advance(60000)
   assert.equal(g.rewardAvailable, true)
   const skipped = g.action('reward')
   g.action('reward')
@@ -218,7 +218,7 @@ test('真实触摸路径可从首页开局、超时、点击视频并恢复，�
   const panel = (x, y) => tap(d.w / 2 + x * d.panelScale, (d.h + d.top - d.bottom) / 2 + (y - 270) * d.panelScale)
   tap(h.w / 2, h.start + h.play * h.scale)
   panel(88, 474)
-  now += 30000
+  now += 60000
   app.render()
   app.render()
   assert.equal(saved.metrics.days[0].visible_sprintLost, 1)
@@ -248,5 +248,5 @@ test('限时关间展示失败仍能进入下一关，后台不偷跑时间', as
   assert.equal(calls, 1)
   assert.equal(g.parts.index, 1)
   assert.equal(g.dialog, 'sprintPause')
-  assert.equal(g.left, 30000)
+  assert.equal(g.left, 60000)
 })

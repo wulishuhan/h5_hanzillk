@@ -1,3 +1,4 @@
+const { SPRINT } = require('./game')
 const poems = require('./poems')
 const { lessons, recipes } = require('./parts')
 const { quizBanner, quizPanel, skinsPanel } = require('./quizView')
@@ -124,7 +125,7 @@ function playButton(v, target) {
     diamond(c, 127 * side, -2, 4, '#ffe3a0')
     line(c, [side * 98, -2, side * 116, -2], '#ffce87', 1.5)
   }
-  const action = '30秒拼字'
+  const action = SPRINT.duration / 1000 + '秒拼字'
   v.text(action, 0, 0, 42, '#892715', 'brush')
   v.text(action, 0, -3, 42, '#fff8d7', 'brush')
   c.restore()
