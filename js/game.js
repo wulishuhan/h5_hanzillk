@@ -63,6 +63,7 @@ function restore(data) {
     if (data.active === 'parts') fresh.active = 'parts'
   }
   fresh.sound = data.sound !== false
+  fresh.tutorialDone = data.tutorialDone === true
   return fresh
 }
 
@@ -85,6 +86,10 @@ class Game {
   }
 
   get mode() { return this.parts ? 'parts' : this.trial ? this.trial.mode : 'classic' }
+  get needsTutorial() {
+    return !this.data.tutorialDone && this.data.parts.sprintLevel == null &&
+      !this.data.parts.rounds.some(row => row && (row.best || row.found.length))
+  }
   get poem() { return this.puzzle.poem }
   get count() {
     if (this.parts) return this.parts.count
@@ -309,6 +314,51 @@ class Game {
     this.save()
   }
 
+  startTutorial() {
+    this.home = false
+    this.tutorial = true
+    this.parts = this.puzzle = new PartsBoard(0)
+    this.resetRound()
+  }
+
+  prepareSprint() {
+    const index = this.destination('parts').index
+    this.enterParts(index)
+    this.sprintIndex = this.data.parts.sprintLevel ?? index
+    this.dialog = 'sprintIntro'
+  }
+
+  practice(from, to) {
+    const b = this.parts
+    if (b.done || this.hidden) return
+    const pair = recipes.get(b.poem.targets[b.count])
+    this.notice = null
+    if (from === to && this.picked.length) {
+      from = this.picked[0]
+      this.picked = []
+      if (from === to) return
+    }
+    if (!pair.includes(b.cells[from]) || !pair.includes(b.cells[to])) {
+      this.picked = []
+      this.show('试试两块金色的字牌')
+      return
+    }
+    if (from === to) {
+      this.picked = [from]
+      this.sound('note1')
+      return
+    }
+    this.picked = []
+    const match = b.combine(from, to)
+    if (!match) return
+    this.fx = { type: 'merge', ch: match.ch, start: Date.now(), duration: 650, path: [from, to] }
+    this.sound(b.done ? 'win' : 'line')
+    if (b.done) {
+      this.data.tutorialDone = true
+      this.save()
+    }
+  }
+
   // 限时局只写独立的最快成绩，不改变普通关卡的进度、星数和字册。
   startSprint(index) {
     this.parts = this.puzzle = new PartsBoard(index)
@@ -376,6 +426,7 @@ class Game {
     const board = this.parts
     if (this.sprint && (this.hidden || this.complete || this.checkTime())) return
     if (!board || this.home || this.dialog || !board.cells[from] || !board.cells[to]) return
+    if (this.tutorial) return this.practice(from, to)
     if (!this.sprint) this.firstMove()
     this.notice = this.fx = null
     const locked = board.locked.find(ch => board.cells[from] === ch || board.cells[to] === ch)
@@ -547,7 +598,7 @@ class Game {
     this.data.wardrobe = this.wardrobe.save()
     this.data.metrics = this.metrics.save()
     if (this.parts) {
-      if (!this.sprint) this.data.parts.rounds[this.parts.index] = this.parts.save()
+      if (!this.sprint && !this.tutorial) this.data.parts.rounds[this.parts.index] = this.parts.save()
     } else if (!this.trial) {
       this.data.rounds[this.data.level] = this.complete ? null :
         { routes: this.puzzle.routes, ms: this.elapsed, stats: { ...this.stats } }
@@ -597,13 +648,24 @@ class Game {
     this.sound('tap')
     if (name === 'sound') return
     if (this.sprint) return this.sprintAction(name)
-    if (this.home && name === 'sprintHome') {
-      const index = this.destination('parts').index
-      this.enterParts(index)
-      this.sprintIndex = this.data.parts.sprintLevel ?? index
-      this.dialog = 'sprintIntro'
+    if (this.tutorial) {
+      if (!['skipTutorial', 'finishTutorial', 'home'].includes(name)) return
+      if (name === 'finishTutorial' && !this.parts.done) return
+      this.tutorial = false
+      if (name !== 'home') this.data.tutorialDone = true
+      if (name === 'home') {
+        if (this.data.active === 'parts') this.enterParts()
+        else this.enter(this.data.level)
+        return this.goHome()
+      }
+      this.prepareSprint()
+      if (name === 'finishTutorial') return this.startSprint(this.sprintIndex)
       return
     }
+    if (this.home && (name === 'tutorial' || (name === 'sprintHome' && this.needsTutorial))) {
+      return this.startTutorial()
+    }
+    if (this.home && name === 'sprintHome') return this.prepareSprint()
     if (!this.home && this.parts && name === 'sprintIntro') {
       this.sprintIndex = this.parts.index
       this.dialog = 'sprintIntro'
@@ -626,7 +688,7 @@ class Game {
         this.save()
         this.sound('line')
       }
-    } else if (this.home && ['daily', 'medals', 'profile', 'guide'].includes(name)) {
+    } else if (this.home && ['daily', 'medals', 'profile', 'guide', 'more'].includes(name)) {
       this.notice = null
       this.dialog = name
       if (name === 'daily') this.prepareReward()

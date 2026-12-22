@@ -39,7 +39,8 @@ function start(platform) {
     const button = view.buttonAt(x, y)
     // 弹窗与下层按钮在个别屏幕上有重叠，同一点的连击不能触发视频或开局。
     if (opened && opened.dialog === game.dialog && Date.now() < opened.until &&
-        ['reward', 'start', 'startSprint', 'revive', 'toggleTicket', 'shareQuiz', 'quizReplay', 'skins'].includes(button) &&
+        (game.dialog === 'daily' || game.dialog === 'medals' || game.dialog === 'more' ||
+          ['reward', 'start', 'startSprint', 'revive', 'toggleTicket', 'shareQuiz', 'quizReplay', 'skins'].includes(button)) &&
         Math.hypot(x - opened.x, y - opened.y) < 24) return
     const cell = button || game.dialog || game.home ? -1 : cellAt(view.d.grid, x, y, false)
     if (!button && !game.puzzle.cells[cell]) return

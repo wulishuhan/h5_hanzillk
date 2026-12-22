@@ -52,7 +52,7 @@ test('模拟微信的触摸、切后台、屏幕变化和资源加载', t => {
   t.after(() => { if (events.Hide) events.Hide(); delete global.wx })
   require('../game')
   assert.equal(canvas.width, 1170)
-  assert.ok(labels.includes('60秒拼字'))
+  assert.ok(labels.includes('开始拼字'))
   const tap = (clientX, clientY) => {
     const event = { changedTouches: [{ clientX, clientY, identifier: 7 }] }
     events.TouchStart(event)
@@ -60,12 +60,15 @@ test('模拟微信的触摸、切后台、屏幕变化和资源加载', t => {
   }
   const home = homeLayout({ width: 390, height: 844, top: 88, bottom: 34 })
   tap(home.w / 2, home.start + home.play * home.scale)
-  assert.equal(saved.active, 'parts')
+  assert.ok(labels.includes('新手练习'))
   const entry = layout({ width: 390, height: 844, top: 88, bottom: 34 }, lessons[0])
+  tap(entry.w - entry.margin - 36 * entry.nav, entry.navY)
+  assert.equal(saved.tutorialDone, true)
   assert.ok(labels.includes('开始挑战'))
   tap(home.w / 2 - 88 * entry.panelScale, (entry.h + entry.top - entry.bottom) / 2 + 204 * entry.panelScale)
   tap(entry.margin + 44 * entry.nav, entry.navY)
-  tap(home.w / 2 + 119 * home.scale, home.start + home.modes * home.scale)
+  tap(home.w / 2 + 140 * home.scale, home.start + home.tools * home.scale)
+  tap(home.w / 2 - 90 * home.panelScale, (home.h + home.top - home.bottom) / 2 - 132 * home.panelScale)
   assert.equal(saved.active, 'classic')
   assert.ok(labels.includes('春晓'))
   const d = layout({ width: 390, height: 844, top: 88, bottom: 34 }, poems[0])

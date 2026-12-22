@@ -13,29 +13,6 @@ function seal(v, ch, x, y, size, color = red) {
   c.restore()
 }
 
-function quizBanner(v, game) {
-  const { quiz, wardrobe } = game
-  const c = v.c
-  const y = v.d.quiz
-  v.region('quiz', 0, y, 458, 75)
-  c.save()
-  c.translate(0, y + (v.pressed === 'quiz' ? 3 : 0))
-  box(c, -230, -34, 460, 74, 15, '#623f26')
-  box(c, -230, -36, 460, 73, 15, gradient(c, -36, 73, '#29695d', '#124138'), '#a5763c', 2)
-  box(c, -225, -31, 450, 63, 11, null, '#d2b175')
-  seal(v, quiz.done ? '印' : '诗', -189, 0, 44)
-  v.text('每日三题', -151, 0, 28, '#fff8e2', 'brush', 'left')
-  line(c, [-23, -18, -23, 18], '#bb9f68')
-  v.text(quiz.theme, 43, -11, 18, '#ffeac3')
-  const sub = quiz.done ? '连答 ' + quiz.streak + ' 天' : wardrobe.next ? '集印换装' : '答题得券'
-  v.text(sub, 43, 12, 15, '#f8d992')
-  const entry = quiz.finished ? '看成绩' : quiz.answers.length || quiz.replaying ? '继续答' : '去答题'
-  box(c, 106, -20, 105, 41, 20, gradient(c, -20, 41, '#fff4ce', '#f9d490'), '#f8c56f')
-  v.text(entry, 151, 0, 18, '#763519')
-  icon(c, 'nextPage', 190, 1, 15, '#8e4620')
-  c.restore()
-}
-
 function quizPanel(v, game) {
   const { quiz } = game
   if (quiz.finished) return results(v, game)
@@ -147,4 +124,4 @@ function skinsPanel(v, game) {
   v.button('quiz', game.quiz.done ? '今日三题' : '答题集印', null, 0, 481, 210, 48, true, 19)
 }
 
-module.exports = { quizBanner, quizPanel, skinsPanel }
+module.exports = { quizPanel, skinsPanel }

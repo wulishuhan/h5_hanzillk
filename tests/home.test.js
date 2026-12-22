@@ -186,8 +186,7 @@ test('首页在小屏、微信胶囊、平板和横屏下保留操作安全区',
     assert.ok(d.start >= top - 0.01)
     assert.ok(d.start + (d.tools + 50) * d.scale <= height - bottom)
     assert.ok(d.scale * 464 < width)
-    assert.ok(d.quiz - 38 > d.play + 80)
-    assert.ok(d.modes - 55 > d.quiz + 38)
+    assert.ok(d.tools - 48 > d.play + 80)
     const labels = []
     const ctx = new Proxy({
       createLinearGradient: () => ({addColorStop() {}}),
@@ -199,16 +198,23 @@ test('首页在小屏、微信胶囊、平板和横屏下保留操作安全区',
       images: {}, fonts: {}, reducedMotion: true
     })
     view.paint(g, Date.now())
-    for (const label of ['氵', '青', '清', '60秒拼字', '拼字选关', '第 1 / ' + lessons.length + ' 关  《清明》']) {
+    for (const label of ['氵', '青', '清', '开始拼字', '拼字选关', '每日三题', '新手引导', '更多']) {
       assert.ok(labels.includes(label), label)
     }
     const at = (x, y) => view.buttonAt(width / 2 + x * d.scale, d.start + y * d.scale)
     assert.equal(at(0, d.play), 'sprintHome')
     assert.equal(at(-143, d.tiles), 'sprintHome')
-    assert.equal(at(-119, d.modes), 'partsLevels')
-    assert.equal(at(119, d.modes), 'mode:classic')
-    assert.equal(at(-119, d.modes + 119), 'mode:pair')
-    assert.equal(at(119, d.modes + 119), 'mode:flower')
+    assert.equal(at(-140, d.tools), 'partsLevels')
+    assert.equal(at(0, d.tools), 'quiz')
+    assert.equal(at(140, d.tools), 'more')
+    assert.ok(!labels.includes('经典闯关'))
+    g.action('more')
+    view.paint(g, Date.now())
+    for (const id of ['mode:classic','mode:pair','mode:flower','skins','medals','daily','profile','guide']) {
+      assert.ok(view.buttons.some(b => b.id === id), id)
+    }
+    g.action('close')
+    view.paint(g, Date.now())
     view.buttons.forEach((b, i) => {
       assert.equal(view.buttonAt(b.x, b.y), b.id)
       for (const a of view.buttons.slice(0, i)) {
@@ -243,18 +249,20 @@ test('任务弹窗不覆盖普通按钮，双击任务入口不会播放广告�
     images: {}, fonts: {}, reducedMotion: true
   })
   t.after(() => app.visibility(true))
-  function tap() { app.down(551, 668); app.up(551, 668) }
-  tap()
+  function tap(x, y) { app.down(x, y); app.up(x, y) }
+  const d = homeLayout({width:1366, height:768})
+  tap(d.w / 2 + 140 * d.scale, d.start + d.tools * d.scale)
+  tap(d.w / 2 + 90 * d.panelScale, d.h / 2 - 44 * d.panelScale)
   assert.ok(labels.includes('每日任务'))
   assert.ok(labels.includes('已领取  0 / 3'))
   ready = true
   app.render()
   assert.ok(labels.includes('看完广告领 1 张加时券'))
   now += 100
-  tap()
+  tap(d.w / 2 + 90 * d.panelScale, d.h / 2 - 44 * d.panelScale)
   assert.equal(watched, 0)
   now += 500
-  tap()
+  tap(d.w / 2, d.h / 2 + 205 * d.panelScale)
   assert.equal(watched, 1)
   app.visibility(true)
   close('earned')
@@ -263,4 +271,70 @@ test('任务弹窗不覆盖普通按钮，双击任务入口不会播放广告�
   app.visibility(false)
   assert.equal(api.load().goals.tickets, 1)
   assert.ok(labels.includes('已获得 1 张加时券'))
+})
+
+test('第一次进入用真实拖动和点选练习，误触和切后台不扣心，补齐三个字才开始计时', t => {
+  const { layout } = require('../js/layout')
+  let now = 1000
+  t.mock.method(Date, 'now', () => now)
+  const screen = {width: 390, height: 844, top: 88, bottom: 34, ratio: 1}
+  const labels = []
+  const gradient = () => ({addColorStop() {}})
+  const ctx = new Proxy({createLinearGradient: gradient, createRadialGradient: gradient,
+    fillText(label) { labels.push(label) }}, { get: (o,k) => o[k] || (() => {}) })
+  const store = platform()
+  const app = start({...store, images: {}, fonts: {}, screen, canvas: {getContext: () => ctx}})
+  t.after(() => app.visibility(true))
+  const tap = (x,y) => { app.down(x,y); app.up(x,y) }
+  const h = homeLayout(screen)
+  const d = layout(screen, lessons[0])
+  const pos = i => [d.grid.x + (i % 4 + 0.5) * d.grid.dx, d.grid.y + (Math.floor(i / 4) + 0.5) * d.grid.dy]
+  tap(h.w / 2, h.start + h.play * h.scale)
+  assert.ok(labels.includes('新手练习'))
+  tap(...pos(2))
+  assert.ok(labels.includes('试试两块金色的字牌'))
+  app.visibility(true)
+  now += 90000
+  app.visibility(false)
+  app.down(...pos(0))
+  app.move(...pos(6))
+  app.up(...pos(6))
+  assert.ok(labels.includes('再点“日”和“月”'))
+  for (const cell of [5,1,4,2]) tap(...pos(cell))
+  now += 1000
+  app.render()
+  assert.ok(labels.includes('开始 60 秒挑战'))
+  assert.equal(store.load().tutorialDone, true)
+  assert.equal(store.load().metrics.days[0].start_sprint, undefined)
+  assert.equal(store.load().goals.part, 0)
+  tap(d.w / 2, d.start + d.actionsY * d.scale)
+  assert.equal(store.load().metrics.days[0].start_sprint, 1)
+  assert.ok(labels.includes('60 秒'))
+  assert.equal(store.load().parts.rounds[0].found.length, 0)
+})
+
+test('跳过、重看和退出引导保留普通存档，老玩家不强制练习', () => {
+  const store = platform()
+  const g = new Game(store)
+  g.goHome()
+  g.action('sprintHome')
+  assert.ok(g.tutorial)
+  g.action('skipTutorial')
+  assert.equal(g.dialog, 'sprintIntro')
+  g.action('close')
+  g.pairParts(0,6)
+  const before = structuredClone(store.load().parts)
+  g.action('home')
+  g.action('tutorial')
+  g.pairParts(6,0)
+  g.action('home')
+  assert.deepEqual(store.load().parts, before)
+  const old = store.load()
+  delete old.tutorialDone
+  store.save(old)
+  const restored = new Game(store)
+  restored.goHome()
+  restored.action('sprintHome')
+  assert.equal(restored.dialog, 'sprintIntro')
+  assert.deepEqual(restored.parts.found, ['清'])
 })

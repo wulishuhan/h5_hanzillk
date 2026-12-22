@@ -1,14 +1,14 @@
 const { SPRINT } = require('./game')
 const poems = require('./poems')
 const { lessons, recipes } = require('./parts')
-const { quizBanner, quizPanel, skinsPanel } = require('./quizView')
-const { ink, jade, red, gold, box, gradient, line, dot, diamond, star, clouds, icon } = require('./art')
+const { quizPanel, skinsPanel } = require('./quizView')
+const { ink, jade, red, gold, box, gradient, line, dot, diamond, clouds, icon } = require('./art')
 
 const cards = [
-  ['classic', '经典闯关', 'scroll', '#f4ddab'],
-  ['parts', '偏旁拼字', 'parts', '#d5e6ce'],
-  ['pair', '接下句', 'book', '#e0e2ce'],
-  ['flower', '飞花令', 'flower', '#f7d7b5']
+  ['classic', '经典闯关', 'scroll'],
+  ['parts', '偏旁拼字', 'parts'],
+  ['pair', '接下句', 'book'],
+  ['flower', '飞花令', 'flower']
 ]
 
 function scores(data) {
@@ -26,27 +26,6 @@ function sprite(v, i, x, y, size) {
   if (!atlas) return icon(v.c, cards[i][2], x, y, size * 0.58, jade)
   const half = atlas.width / 2
   v.c.drawImage(atlas, i % 2 * half, Math.floor(i / 2) * half, half, half, x - size / 2, y - size / 2, size, size)
-}
-
-function modeCard(v, i, record) {
-  const c = v.c
-  const [id, label, , tint] = cards[i]
-  const name = id === 'parts' ? '拼字选关' : label
-  const x = i === 1 || i === 2 ? -119 : 119
-  const y = v.d.modes + (i > 1 ? 119 : 0)
-  const button = id === 'parts' ? 'partsLevels' : 'mode:' + id
-  v.region(button, x, y, 224, 110)
-  c.save()
-  c.translate(x, y + (v.pressed === button ? 3 : 0))
-  box(c, -111, -49, 222, 106, 17, 'rgba(57,35,18,0.20)')
-  box(c, -111, -51, 222, 105, 16, '#b98847', '#966b39')
-  box(c, -111, -53, 222, 104, 16, gradient(c, -53, 104, '#fffdf1', tint), '#98652d', 1.3)
-  box(c, -106, -48, 212, 94, 12, null, '#fffdfa', 2)
-  box(c, -103, -45, 206, 88, 10, null, '#d1af77', 0.8)
-  sprite(v, i, -58, -2, 98)
-  v.text(name, 44, -13, name.length === 4 ? 26 : 29, ink, 'brush')
-  v.text(record, 44, 20, 16, '#724424')
-  c.restore()
 }
 
 function title(v) {
@@ -111,7 +90,7 @@ function partTiles(v, game, time) {
   })
 }
 
-function playButton(v, target) {
+function playButton(v, target, beginner) {
   const c = v.c
   const { play: y } = v.d
   v.region('sprintHome', 0, y, 336, 87)
@@ -125,65 +104,61 @@ function playButton(v, target) {
     diamond(c, 127 * side, -2, 4, '#ffe3a0')
     line(c, [side * 98, -2, side * 116, -2], '#ffce87', 1.5)
   }
-  const action = SPRINT.duration / 1000 + '秒拼字'
+  const action = beginner ? '开始拼字' : SPRINT.duration / 1000 + '秒拼字'
   v.text(action, 0, 0, 42, '#892715', 'brush')
   v.text(action, 0, -3, 42, '#fff8d7', 'brush')
   c.restore()
-  const label = '第 ' + (target.index + 1) + ' / ' + lessons.length + ' 关  《' + target.poem.title + '》'
+  const label = beginner ? '先试拼三个字，练习不计时' : '第 ' + (target.index + 1) + ' / ' + lessons.length + ' 关  《' + target.poem.title + '》'
   v.mist(0, y + 69, 460, 68, 0.93)
   v.text(label, 0, y + 69, Math.min(19, 424 / label.length), '#694220')
 }
 
-function counters(v, game, stats) {
-  const c = v.c
-  for (const [id, x, str] of [['profile', -166, stats.stars + '/' + stats.max], ['daily', -28, String(game.goals.tickets)]]) {
-    v.region(id, x, 32, 126, 50)
-    box(c, x - 62, 14, 124, 40, 20, '#d5ad6c')
-    box(c, x - 62, 12, 124, 40, 20, '#fff8de', '#b58849', 1.2)
-    if (id === 'profile') star(c, x - 40, 31, 15, true)
-    else {
-      icon(c, 'ticket', x - 40, 32, 25, red)
-      dot(c, x + 43, 32, 14, jade)
-      line(c, [x + 36, 32, x + 50, 32], '#fff1c6', 2)
-      line(c, [x + 43, 25, x + 43, 39], '#fff1c6', 2)
-    }
-    v.text(str, x + (id === 'profile' ? 13 : 0), 31, str.length > 7 ? 16 : 19)
-  }
-  v.button('skins', '', 'skins', 73, 30, 47, 47)
-  v.button('sound', '', game.data.sound ? 'sound' : 'muted', 137, 30, 47, 47)
-  v.button('guide', '', 'help', 203, 30, 47, 47)
-}
-
 function drawHome(v, game, now) {
-  const stats = scores(game.data)
   const target = lessons[game.data.parts.sprintLevel] ?
     { index: game.data.parts.sprintLevel, poem: lessons[game.data.parts.sprintLevel].source } : game.destination('parts')
   const { tools: y, w, start, scale } = v.d
   const c = v.c
   c.save()
   v.space(w / 2, start, scale)
-  counters(v, game, stats)
+  v.mist(-160, 38, 258, 100, 0.86)
+  v.region('tutorial', -157, 38, 145, 58)
+  icon(c, 'help', -208, 38, 24, jade)
+  v.text('新手引导', -146, 38, 19, jade)
+  v.button('sound', '', game.data.sound ? 'sound' : 'muted', 204, 38, 48, 48)
   title(v)
   partTiles(v, game, v.platform.reducedMotion || game.dialog ? 0 : now - game.homeAt)
-  playButton(v, target)
-  quizBanner(v, game)
-  modeCard(v, 0, stats.played + ' / ' + poems.length + ' 关')
-  modeCard(v, 1, stats.assembled + ' / ' + lessons.length + ' 关')
-  modeCard(v, 2, game.data.high.pair ? '最佳 ' + game.data.high.pair + ' 分' : '限时接诗')
-  modeCard(v, 3, game.data.high.flower ? '最佳 ' + game.data.high.flower + ' 分' : '按字寻诗')
-  const tools = [['daily', '每日任务', game.goals.daily], ['medals', '成就', game.goals.achievements], ['profile', '战绩', []]]
-  tools.forEach(([id, label, entries], i) => {
-    const x = (i - 1) * 136
-    v.mist(x, y + 24, 202, 87, 0.96)
-    v.region(id, x, y - 1, 115, 102)
-    dot(c, x, y - 12, 30, '#ac7d42')
-    dot(c, x, y - 14, 30, '#fff1c8', '#af7636', 1.3)
-    dot(c, x, y - 14, 26, v.pressed === id ? '#0f3a31' : jade, '#ba9353', 1.2)
-    icon(c, id, x, y - 14, 31, '#fff3c2')
-    v.text(label, x, y + 34, 19)
-    if (entries.some(row => row.ready)) dot(c, x + 22, y - 35, 7.5, '#c53b20', '#ffedbe', 2)
+  playButton(v, target, game.needsTutorial)
+  // 一行保留常用入口，其他玩法与个人记录收进菜单。
+  box(c, -210, y - 48, 420, 96, 24, 'rgba(255,250,231,0.94)', '#cda974', 1.4)
+  const links = [['partsLevels', '拼字选关', 'levels'], ['quiz', '每日三题', 'daily'], ['more', '更多', null]]
+  links.forEach(([id, label, symbol], i) => {
+    const x = (i - 1) * 140
+    if (i) line(c, [x - 70, y - 25, x - 70, y + 25], '#dbcaab')
+    v.region(id, x, y, 138, 96)
+    if (symbol) icon(c, symbol, x, y - 14, 29, jade)
+    else for (const k of [-1, 0, 1]) dot(c, x + k * 12, y - 14, 3.5, jade)
+    v.text(label, x, y + 20, 20, v.pressed === id ? red : ink)
+    if (id === 'more' && game.goals.ready) dot(c, x + 26, y - 27, 6, red)
   })
   c.restore()
+}
+
+function morePanel(v, game) {
+  const entries = [
+    ['mode:classic', '经典闯关', 'scroll'], ['mode:pair', '接下句', 'book'],
+    ['mode:flower', '飞花令', 'flower'], ['daily', '每日任务', 'daily'],
+    ['skins', '换装', 'skins'], ['medals', '成就', 'medals'],
+    ['profile', '战绩', 'profile'], ['guide', '玩法说明', 'help']
+  ]
+  entries.forEach(([id, label, symbol], i) => {
+    const x = i % 2 ? 90 : -90
+    const y = 138 + Math.floor(i / 2) * 88
+    v.button(id, label, symbol, x, y, 162, 65, false, 20)
+    const rows = id === 'daily' ? game.goals.daily : id === 'medals' ? game.goals.achievements : []
+    if (rows.some(row => row.ready)) dot(v.c, x + 65, y - 24, 7, red)
+  })
+  const stat = scores(game.data)
+  v.text('星数 ' + stat.stars + ' / ' + stat.max + '     加时券 ' + game.goals.tickets, 0, 478, 18, jade)
 }
 
 function goalsPanel(v, game) {
@@ -222,6 +197,7 @@ function goalsPanel(v, game) {
 }
 
 function homePanel(v, game) {
+  if (game.dialog === 'more') return morePanel(v, game)
   if (game.dialog === 'quiz') return quizPanel(v, game)
   if (game.dialog === 'skins') return skinsPanel(v, game)
   if (game.dialog === 'daily' || game.dialog === 'medals') return goalsPanel(v, game)

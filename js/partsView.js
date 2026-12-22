@@ -14,13 +14,20 @@ function gridPaper(v, x, y, size, filled) {
   }
 }
 
-function scroll(v, board, merging, number, timed) {
+function scroll(v, board, merging, number, game) {
   const c = v.c
   const { extra, boardY } = v.d
   const { lines, source, targets, blanks, bonus } = board.poem
   const top = 78 + extra * 0.1
   const y = 171 + extra * 0.25
-  const title = '第' + number + '关  ·  ' + source.author
+  const title = game.tutorial ? '清明  ·  杜牧' : '第' + number + '关  ·  ' + source.author
+  if (!game.sprint) {
+    if (game.tutorial) {
+      for (let i = 0; i < 3; i++) {
+        box(c, i * 76 - 107, 23, 62, 7, 3, i < board.count ? jade : i === board.count ? gold : '#ddcfb4')
+      }
+    } else v.text(source.title, 0, 26, Math.min(32, 400 / source.title.length), jade, 'brush')
+  }
   clouds(c, 0, top, title.length * 10, gold)
   v.text(title, 0, top, 21, red)
   // 横卷上保留原句的字距，同一字出现多次会一并填入。
@@ -49,13 +56,15 @@ function scroll(v, board, merging, number, timed) {
   })
   const cy = boardY - 26
   v.mist(0, cy, 650, 78, 0.98)
-  icon(c, 'parts', -208, cy, 21, jade)
-  v.text('填空 ' + board.filled + '/' + blanks.length, -188, cy, 19, ink, 'serif', 'left')
-  star(c, -40, cy, 12, true)
-  v.text(board.score + ' 分', 11, cy, 20, '#87451d')
-  icon(c, 'book', 122, cy, 22, red)
-  v.text('藏字 ' + board.hiddenCount + '/' + bonus.length, 140, cy, 19, ink, 'serif', 'left')
-  if (!timed) v.region('album', 167, cy, 136, 42)
+  if (game.tutorial) {
+    const prompt = ['把“氵”拖到“青”上', '再点“日”和“月”', '用“纟”和“分”拼出“纷”', '一个“纷”填好两格，诗句补全了'][board.count]
+    v.text(prompt, 0, cy, 24, jade)
+    return destination
+  }
+  v.text('填空 ' + board.filled + '/' + blanks.length, -205, cy, 19, jade, 'serif', 'left')
+  const status = game.sprint ? board.score + ' 分' : '藏字 ' + board.hiddenCount + '/' + bonus.length
+  v.text(status, 205, cy, 19, ink, 'serif', 'right')
+  if (!game.sprint) v.region('album', 167, cy, 136, 42)
   return destination || [164, cy]
 }
 
@@ -100,27 +109,33 @@ function controls(v, game, drag) {
   const selected = drag ? drag.part : game.picked[0]
   const complete = board.found.length === board.words.length
   v.mist(0, y, 630, 97, 1)
+  if (game.tutorial) {
+    const target = board.poem.targets[board.count]
+    const pair = recipes.get(target)
+    const first = board.cells[selected]
+    let message = ['也可以依次点两块金色字牌', '拼出的“清”已经填进诗句了', '同一个字，只要拼一次',
+      '挑战有 3 颗心，拼错扣一颗'][board.count]
+    if (game.notice) message = game.notice.text
+    else if (pair && pair.includes(first)) {
+      const ready = drag && drag.target !== selected && pair.includes(board.cells[drag.target])
+      message = ready ? '松手拼出“' + target + '”' : '再选“' + pair.replace(first, '') + '”'
+    }
+    v.text(message, 0, y, 20, jade)
+    if (board.done) v.button('finishTutorial', '开始 ' + SPRINT.duration / 1000 + ' 秒挑战', null, 0, actionsY, 238, 58, true, 22)
+    else v.text('练习不计时，拼错不扣心', 0, actionsY, 18, ink)
+    return
+  }
   if (selected != null && !board.locked.includes(board.cells[selected])) {
     const other = drag && drag.target !== selected ? board.cells[drag.target] : null
     v.text(board.cells[selected] + '  +  ' + (other || '？'), -87, y, 30, jade, 'brush')
     v.text(other ? '松手拼字' : '再选一块拼字', 71, y, 20, ink)
   } else if (game.notice) {
     v.text(game.notice.text, 0, y, 21, game.fx && game.fx.type === 'wrong' ? red : jade)
-  } else if (game.sprint && !board.locked.length) {
-    v.text('拼错扣一颗心，藏字只加分不加时', 0, y, 20, jade)
-  } else if (!board.index && !board.found.length) {
-    v.text('拖动或点选', -122, y, 20, ink)
-    for (const [x, ch] of [[-42, '氵'], [31, '青'], [150, '清']]) {
-      box(v.c, x - 23, y - 23, 46, 46, 7, x === 150 ? red : '#fff7e2', gold)
-      v.text(ch, x, y, 35, x === 150 ? '#fff9df' : ink, 'brush')
-    }
-    v.text('+', -5, y, 24)
-    v.text('拼成', 90, y, 20)
   } else if (board.locked.length) {
     v.text('先拼出“' + board.locked.join('”和“') + '”，解锁新部件', 0, y, 21, red)
   } else {
-    const message = complete ? '入诗字和藏字都集齐了' : board.done ? '诗句已补全，再找找藏字吧' :
-      board.count ? '部件可以反复用，还能拼出藏字' : '拖到一起或点两块，拼字补全诗句'
+    const message = complete ? '本关字册已集齐' : board.done ? '还能找藏字' :
+      board.count ? '部件可以重复使用' : '拖动或点选两块拼字'
     v.text(message, 0, y, 20, ink)
   }
   if (game.sprint) {
@@ -141,21 +156,23 @@ function drawParts(v, game, now, drag, number) {
   const { fx, hint } = game
   const t = fx ? Math.max(0, Math.min(1, (now - fx.start) / fx.duration)) : 0
   const merging = fx && fx.type === 'merge'
-  const destination = scroll(v, board, merging && fx.ch, number, game.sprint)
+  const destination = scroll(v, board, merging && fx.ch, number, game)
   const c = v.c
   c.save()
   c.translate(-240, boardY)
   v.boardFrame()
   c.restore()
   const center = i => [(i % 4 - 1.5) * stepX, boardY + 15 + (Math.floor(i / 4) + 0.5) * stepY]
-  const first = !game.sprint && !board.index && !board.found.length && !hint && !game.picked.length
+  const guidedPair = game.tutorial && !board.done ? recipes.get(board.poem.targets[board.count]) : null
+  const first = !game.tutorial && !game.sprint && !board.index && !board.found.length && !hint && !game.picked.length
   board.cells.forEach((ch, i) => {
     const [x, y] = center(i)
     c.save()
     c.translate(x, y)
     const selected = drag ? drag.part === i || drag.target === i : game.picked.includes(i)
     const wrong = fx && fx.type === 'wrong' && fx.path.includes(i)
-    const light = hint ? hint.includes(i) : first && (ch === '氵' || ch === '青')
+    const light = guidedPair ? guidedPair.includes(ch) : hint ? hint.includes(i) : first && (ch === '氵' || ch === '青')
+    if (guidedPair && !light) c.globalAlpha = 0.42
     if (wrong) c.translate(Math.sin(t * Math.PI * 5) * 5, 0)
     if (fx && fx.type === 'shuffle') c.scale(0.76 + t * 0.24, 0.76 + t * 0.24)
     if (drag && drag.moved && i === drag.part) c.globalAlpha = 0.45

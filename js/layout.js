@@ -49,9 +49,9 @@ function homeLayout(screen) {
   const start = top + (available - scale * (844 + extra)) / 2
   return {
     w, h, top, bottom, scale, start, extra,
-    title: 112 + extra * 0.13, tiles: 221 + extra * 0.26,
-    play: 327 + extra * 0.38, quiz: 453 + extra * 0.51, modes: 557 + extra * 0.64,
-    tools: 786 + extra * 0.86, actionsY: 785 + extra * 0.86, messageY: 721 + extra * 0.74,
+    title: 164 + extra * 0.16, tiles: 324 + extra * 0.35,
+    play: 483 + extra * 0.54,
+    tools: 693 + extra * 0.82, actionsY: 785 + extra * 0.86, messageY: 721 + extra * 0.74,
     panelScale: Math.min(w * 0.94 / 440, (available - 16) / 550, 1.22)
   }
 }
