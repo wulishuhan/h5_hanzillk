@@ -644,6 +644,12 @@ class Game {
 
   action(name) {
     if (this.pendingAd || this.checkTime()) return
+    if (name === 'gameClub') {
+      if (this.home && !this.hidden && !this.dialog && typeof this.platform.openGameClub === 'function') {
+        return this.platform.openGameClub()
+      }
+      return
+    }
     if (name === 'close' || name === 'again') this.useTicket = false
     if (name === 'sound') {
       this.data.sound = !this.data.sound

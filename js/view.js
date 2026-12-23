@@ -41,7 +41,7 @@ class View {
     const c = this.c
     c.textAlign = align
     c.textBaseline = 'middle'
-    c.font = size + 'px ' + this.platform.fonts[font]
+    c.font = size + 'px ' + (font === 'system' ? 'sans-serif' : this.platform.fonts[font])
     c.fillStyle = color
     c.fillText(str, x, y + (font === 'brush' ? 0.04 : 0.018) * size)
   }
@@ -82,7 +82,7 @@ class View {
     return item ? item.id : null
   }
 
-  button(id, label, symbol, x, y, w, h, primary = false, fs = 21) {
+  button(id, label, symbol, x, y, w, h, primary = false, fs = 21, font = 'serif') {
     const c = this.c
     this.region(id, x, y, w + 4, h + 7)
     c.save()
@@ -99,7 +99,7 @@ class View {
     const iconSize = label ? fs * 1.16 : h * 0.59
     const gap = label && symbol ? 8 : 0
     if (symbol) icon(c, symbol, -(label.length * fs + gap) / 2, 0, iconSize, primary ? '#ffe7a1' : jade)
-    if (label) this.text(label, symbol ? (iconSize + gap) / 2 : 0, 0, fs, fg)
+    if (label) this.text(label, symbol ? (iconSize + gap) / 2 : 0, 0, fs, fg, font)
     c.restore()
   }
 

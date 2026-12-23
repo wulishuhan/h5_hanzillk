@@ -1,5 +1,33 @@
 const { box, gradient, jade, red, gold, clouds, ink } = require('./art')
 
+// 微信公众平台 → 游戏圈 → 基础设置 → 游戏内打开，目标为本游戏的游戏圈首页。
+const clubHome = '-SSEykJvFV3pORt5kTNpSy9apeZXThVY8CEWlblB3UpWAXv9cWoOpiD2SpzDfvesBOWy0i9IBaK2mLUFiil5IUIflbR-0LmurUR_zOF-5iHIMR9bviQ-_49XXUwUDy6MjntV-5Vn-7Uy6jZih-dXddthFXo8Xw5wAYdlqYzRHDiHaL9k81iHTGA4X_rxcSt1rXVzl1GGV8u75B165lT9ZrwChQCBlTitHW9z6Okm9s_u1lmVTmOkANNajmiiJBCilXztxAAhbQptviZ-2ksUgIGPyzbvWVt2iIKX94pIokq4VU73ICBv6S15ZRQ-cSypkg3XsHKSK88pqfG9TSXwNQ'
+
+function gameClubEntry(wx) {
+  if (typeof wx.createPageManager !== 'function') return
+  try {
+    if (typeof wx.canIUse === 'function' && !wx.canIUse('createPageManager')) return
+  } catch (_) { return }
+
+  let manager
+  let opening = false
+  return async function openGameClub() {
+    if (opening) return
+    opening = true
+    try {
+      // 仅在点击时创建，不预加载。show 传入 openlink 时会自动加载。
+      if (!manager) manager = wx.createPageManager()
+      await manager.show({ openlink: clubHome })
+    } catch (_) {
+      try { if (manager && manager.destroy) manager.destroy() } catch (_) {}
+      manager = null
+      try { wx.showToast({ title: '游戏圈暂不可用', icon: 'none' }) } catch (_) {}
+    } finally {
+      opening = false
+    }
+  }
+}
+
 // 分享卡只画当天第一题，不带答案、玩家资料、广告或奖励承诺。
 function drawPoster(canvas, fonts, images, quiz) {
   canvas.width = 750
@@ -46,6 +74,8 @@ function drawPoster(canvas, fonts, images, quiz) {
 
 function features(wx, config, fonts, images) {
   const platform = {}
+  const openGameClub = gameClubEntry(wx)
+  if (openGameClub) platform.openGameClub = openGameClub
   const id = typeof config.metricsEventId === 'string' && config.metricsEventId.trim()
   if (id && typeof wx.reportEvent === 'function') {
     platform.report = (action, scene) => wx.reportEvent(id, { action, scene })

@@ -202,6 +202,13 @@ test('首页在小屏、微信胶囊、平板和横屏下保留操作安全区',
       assert.ok(labels.includes(label), label)
     }
     const at = (x, y) => view.buttonAt(width / 2 + x * d.scale, d.start + y * d.scale)
+    assert.ok(!at(100, 38))
+    view.platform.openGameClub = () => assert.fail('绘制入口不应打开页面')
+    view.paint(g, Date.now())
+    assert.ok(labels.includes('游戏圈'))
+    assert.equal(at(100, 38), 'gameClub')
+    assert.equal(at(197, 38), 'sound')
+    assert.equal(at(-149, 38), 'tutorial')
     assert.equal(at(-111, d.play), 'normalHome')
     assert.equal(at(111, d.play), 'sprintHome')
     assert.ok(!at(0, d.play))
@@ -212,6 +219,7 @@ test('首页在小屏、微信胶囊、平板和横屏下保留操作安全区',
     assert.ok(!labels.includes('经典闯关'))
     g.action('more')
     view.paint(g, Date.now())
+    assert.ok(!view.buttons.some(b => b.id === 'gameClub'))
     for (const id of ['mode:classic','mode:pair','mode:flower','skins','medals','daily','profile','guide']) {
       assert.ok(view.buttons.some(b => b.id === id), id)
     }

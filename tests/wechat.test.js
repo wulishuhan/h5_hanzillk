@@ -5,6 +5,79 @@ const path = require('node:path')
 const { layout, homeLayout } = require('../js/layout')
 const { lessons } = require('../js/parts')
 const poems = require('../js/poems')
+const { features } = require('../js/wechat')
+const { Game } = require('../js/game')
+
+test('没有开放页面能力或能力检查失败时不提供游戏圈入口', () => {
+  const createPageManager = () => assert.fail('不应创建页面')
+  for (const api of [{}, { createPageManager, canIUse: () => false },
+    { createPageManager, canIUse() { throw Error('unsupported') } }]) {
+    assert.equal(features(api, {}, {}, {}).openGameClub, undefined)
+  }
+})
+
+test('游戏圈只响应可见首页的操作，使用首页 openlink，打开中防止重入', async () => {
+  let created = 0
+  let finish
+  const calls = []
+  const api = {
+    canIUse: name => name === 'createPageManager',
+    createPageManager() {
+      created++
+      return { show(options) {
+        calls.push(options)
+        return new Promise(resolve => { finish = resolve })
+      } }
+    }
+  }
+  const g = new Game({ ...features(api, {}, {}, {}), load() {}, save() {}, play() {} })
+  g.action('gameClub')
+  g.goHome()
+  g.action('more')
+  g.action('gameClub')
+  g.action('close')
+  g.setHidden(true)
+  g.action('gameClub')
+  g.setHidden(false)
+  assert.equal(created, 0)
+  const before = structuredClone(g.data)
+  const pending = g.action('gameClub')
+  await g.action('gameClub')
+  assert.equal(calls.length, 1)
+  assert.match(calls[0].openlink, /^-SSEykJv[A-Za-z0-9_-]+Q-_49XX[A-Za-z0-9_-]+TSXwNQ$/)
+  assert.equal(calls[0].openlink.length, 342)
+  finish()
+  await pending
+  const again = g.action('gameClub')
+  finish()
+  await again
+  assert.equal(created, 1)
+  assert.equal(calls.length, 2)
+  assert.deepEqual(g.data, before)
+})
+
+test('游戏圈创建异常、显示失败后仍可重试，不依赖提示接口', async () => {
+  let tries = 0, destroyed = 0, messages = 0
+  const api = {
+    showToast({ icon }) { assert.equal(icon, 'none'); messages++ },
+    createPageManager() {
+      tries++
+      if (tries === 1) throw Error('unsupported')
+      if (tries === 2) return { show: () => Promise.reject(Error('offline')), destroy() { destroyed++ } }
+      if (tries === 3) return null
+      return { show() { return Promise.resolve() } }
+    }
+  }
+  const { openGameClub } = features(api, {}, {}, {})
+  await openGameClub()
+  await openGameClub()
+  assert.equal(messages, 2)
+  assert.equal(destroyed, 1)
+  delete api.showToast
+  await openGameClub()
+  await openGameClub()
+  assert.equal(tries, 4)
+})
 
 test('模拟微信的触摸、切后台、屏幕变化和资源加载', t => {
   const root = path.resolve(__dirname, '..')

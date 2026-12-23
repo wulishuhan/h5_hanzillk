@@ -219,6 +219,10 @@ function drawHome(v, game, now) {
   c.save()
   v.space(w / 2, start, scale)
   v.button('tutorial', '新手引导', 'help', -149, 38, 146, 49, false, 19)
+  if (typeof v.platform.openGameClub === 'function') {
+    // 随包的精简字库缺少“圈”，仅此入口使用系统字体。
+    v.button('gameClub', '游戏圈', null, 100, 38, 114, 49, false, 19, 'system')
+  }
   v.button('sound', '', game.data.sound ? 'sound' : 'muted', 197, 38, 49, 49)
   title(v)
   partTiles(v, game, v.platform.reducedMotion || game.dialog ? 0 : now - game.homeAt)
