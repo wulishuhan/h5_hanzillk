@@ -14,6 +14,37 @@ function path(board, ch) {
   return [board.cells.indexOf(a), board.cells.lastIndexOf(b)]
 }
 
+test('旧盘追加新牌，保留原顺序、收集进度和星数，升级后不会重复补牌', () => {
+  const tiles = require('../js/partTiles')
+  assert.equal(tiles.length, lessons.length)
+  for (const [i, lesson] of lessons.entries()) {
+    const cells = lesson.pieces.slice(0, -tiles[i].length).reverse()
+    assert.ok([8, 12].includes(cells.length))
+    const found = [...lesson.unlocks, ...lesson.targets, lesson.bonus[0]]
+    const board = new PartsBoard(i, { cells, found, best: 3 })
+    assert.deepEqual(board.cells, cells.concat([...tiles[i]]))
+    assert.deepEqual(board.found, found)
+    assert.equal(board.best, 3)
+    assert.deepEqual(new PartsBoard(i, board.save()).save(), board.save())
+  }
+})
+
+test('练习保留八块，普通和限时首关能用第三排拼出枝和秋', () => {
+  const game = new Game(memory())
+  game.goHome()
+  game.action('normalHome')
+  assert.equal(game.parts.cells.length, 8)
+  game.action('skipTutorial')
+  for (const timed of [false, true]) {
+    if (timed) game.startSprint(0)
+    assert.equal(game.parts.cells.length, 12)
+    game.pairParts(8, 9)
+    game.pairParts(11, 10)
+    assert.deepEqual(game.parts.found, ['枝','秋'])
+    assert.equal(game.count, 0)
+  }
+})
+
 test('青能反复拼四字，收集进度随存档恢复，不消耗提示', () => {
   const board = new PartsBoard(0)
   assert.deepEqual(board.family('青').slots, [null,null,null,null])
@@ -52,12 +83,14 @@ test('240 关正反顺序均能拼完每个入诗字、解锁部件和藏字，�
   assert.ok(lessons.slice(120).filter(s => s.unlocks.length).length >= 60)
   assert.equal(new Set(lessons.map(s => s.lines.join('/'))).size, lessons.length)
   for (const [i, level] of lessons.entries()) {
-    assert.ok([8, 12].includes(level.pieces.length))
+    assert.equal(level.pieces.length, i < 9 ? 12 : i < 50 ? 16 : i < 120 ? 20 : 25)
+    assert.equal(level.pieces.length, level.cols * level.rows)
     assert.ok(level.targets.every(ch => level.lines.join('').includes(ch)))
     assert.ok(level.bonus.length)
     for (const reverse of [true, false]) {
       const b = new PartsBoard(i)
       assert.deepEqual(b.cells.slice().sort(), level.pieces.slice().sort())
+      for (const part of b.cells) assert.ok(b.words.some(ch => recipes.get(ch).includes(part)), part)
       const order = items => reverse ? items.slice().reverse() : items
       for (const ch of [...order(level.unlocks), ...order(level.targets), ...order(level.bonus)]) {
         b.shuffle()
@@ -191,7 +224,9 @@ test('部件盘在手机与桌面尺寸下都能准确点击，控件避开安�
       assert.ok(d.start + (d.actionsY + 31) * d.scale < height - bottom)
       const { x, y, dx, dy } = d.grid
       lesson.pieces.forEach((_, i) => {
-        assert.equal(cellAt(d.grid, x + (i % 4 + 0.5) * dx, y + (Math.floor(i / 4) + 0.5) * dy, false), i)
+        for (const drag of [true, false]) {
+          assert.equal(cellAt(d.grid, x + (i % lesson.cols + 0.5) * dx, y + (Math.floor(i / lesson.cols) + 0.5) * dy, drag), i)
+        }
       })
     }
   }

@@ -1175,7 +1175,7 @@ module.exports = { stages, extras }
 const poems = require('./poems')
 const { Puzzle, adjacent, validRoutes, opening } = require('./puzzle')
 const { Challenge, duration } = require('./challenge')
-const { PartsBoard, lessons, recipes } = require('./parts')
+const { PartsBoard, lessons, recipes, tutorialLesson } = require('./parts')
 const { Goals, MAX_TICKETS } = require('./goals')
 const { Metrics } = require('./metrics')
 const { DailyPuzzle } = require('./dailyPuzzle')
@@ -1491,7 +1491,7 @@ class Game {
   startTutorial(target) {
     this.home = false
     this.tutorial = target
-    this.parts = this.puzzle = new PartsBoard(0)
+    this.parts = this.puzzle = new PartsBoard(0, {}, false, tutorialLesson)
     this.resetRound()
   }
 
@@ -1818,6 +1818,12 @@ class Game {
 
   action(name) {
     if (this.pendingAd || this.checkTime()) return
+    if (name === 'gameClub') {
+      if (this.home && !this.hidden && !this.dialog && typeof this.platform.openGameClub === 'function') {
+        return this.platform.openGameClub()
+      }
+      return
+    }
     if (name === 'close' || name === 'again') this.useTicket = false
     if (name === 'sound') {
       this.data.sound = !this.data.sound
@@ -2482,6 +2488,10 @@ function drawHome(v, game, now) {
   c.save()
   v.space(w / 2, start, scale)
   v.button('tutorial', '新手引导', 'help', -149, 38, 146, 49, false, 19)
+  if (typeof v.platform.openGameClub === 'function') {
+    // 随包的精简字库缺少“圈”，仅此入口使用系统字体。
+    v.button('gameClub', '游戏圈', null, 100, 38, 114, 49, false, 19, 'system')
+  }
   v.button('sound', '', game.data.sound ? 'sound' : 'muted', 197, 38, 49, 49)
   title(v)
   partTiles(v, game, v.platform.reducedMotion || game.dialog ? 0 : now - game.homeAt)
@@ -2619,7 +2629,7 @@ function layout(screen, poem) {
   const cap = narrow ? navY + 32 * nav : top + h * 0.024
   const free = h - cap - bottom - h * 0.035
   const stepX = (poem.parts ? 432 : 450) / poem.cols
-  const stepY = poem.parts ? 102 : poem.rows > 4 ? Math.min(77, stepX * 1.1) : Math.max(79, stepX)
+  const stepY = poem.parts ? Math.min(102, stepX) : poem.rows > 4 ? Math.min(77, stepX * 1.1) : Math.max(79, stepX)
   const boardH = stepY * poem.rows + 30
   const baseH = boardH + (poem.parts ? 432 : 337)
   const scale = Math.min(w * 0.92 / 480, free / baseH, 1.48)
@@ -2844,11 +2854,29 @@ function makeLesson([index, start, words, extra, needs = ''], i) {
 
 // 先定下旧关的藏字，扩充字典时不会改动玩家已集齐的字册。
 addRecipes(stages, extras)
-const lessons = stages.map(makeLesson)
+const baseLessons = stages.map(makeLesson)
 for (const expansion of [require('./partStages'), require('./extraParts')]) {
   addRecipes(expansion.stages, expansion.extras)
-  for (const row of expansion.stages) lessons.push(makeLesson(row, lessons.length))
+  for (const row of expansion.stages) baseLessons.push(makeLesson(row, baseLessons.length))
 }
+
+const extraTiles = require('./partTiles')
+function expandLesson(base, i) {
+  const added = [...extraTiles[i]]
+  const pieces = base.pieces.concat(added)
+  const cols = pieces.length <= 16 ? 4 : 5
+  // 保持原字册顺序与提示优先级，只在末尾加入涉及新牌的藏字。
+  const bonus = base.bonus.slice()
+  for (const [ch, pair] of recipes) {
+    if ((added.includes(pair[0]) || added.includes(pair[1])) && pair[0] !== pair[1] &&
+        pieces.includes(pair[0]) && pieces.includes(pair[1])) bonus.push(ch)
+  }
+  const opening = base.opening && base.opening.concat(added)
+  return { ...base, pieces, bonus, opening, cols, rows: pieces.length / cols }
+}
+
+const tutorialLesson = baseLessons[0]
+const lessons = baseLessons.map(expandLesson)
 
 function validPieces(saved, pieces) {
   return Array.isArray(saved) && saved.length === pieces.length &&
@@ -2857,13 +2885,15 @@ function validPieces(saved, pieces) {
 }
 
 class PartsBoard {
-  constructor(index, saved = {}, replay = false) {
+  constructor(index, saved = {}, replay = false, lesson = lessons[index]) {
     this.index = index
-    this.poem = lessons[index]
+    this.poem = lesson
     const { targets, bonus, opening, pieces, unlocks } = this.poem
     this.words = unlocks.concat(targets, bonus)
-    this.cells = !replay && validPieces(saved.cells, pieces) ? saved.cells.slice() :
-      opening && !replay ? opening.slice() : shuffled(pieces, Math.random)
+    const old = baseLessons[index].pieces
+    if (!replay && validPieces(saved.cells, pieces)) this.cells = saved.cells.slice()
+    else if (!replay && validPieces(saved.cells, old)) this.cells = saved.cells.concat(pieces.slice(old.length))
+    else this.cells = opening && !replay ? opening.slice() : shuffled(pieces, Math.random)
     this.found = this.words.filter(ch => Array.isArray(saved.found) && saved.found.includes(ch) &&
       (!replay || bonus.includes(ch)))
     this.helped = !replay && saved.helped === true
@@ -2936,7 +2966,7 @@ class PartsBoard {
   }
 }
 
-module.exports = { PartsBoard, lessons, recipes }
+module.exports = { PartsBoard, lessons, recipes, tutorialLesson }
 
 },
 "./partStages": function(module, require) {
@@ -3278,13 +3308,16 @@ function drawParts(v, game, now, drag, number) {
   c.translate(-240, boardY)
   v.boardFrame()
   c.restore()
-  const center = i => [(i % 4 - 1.5) * stepX, boardY + 15 + (Math.floor(i / 4) + 0.5) * stepY]
+  const cols = board.poem.cols
+  const center = i => [(i % cols + 0.5 - cols / 2) * stepX, boardY + 15 + (Math.floor(i / cols) + 0.5) * stepY]
+  const tileScale = Math.min(1, stepX / 104, stepY / 100)
   const guidedPair = game.tutorial && !board.done ? recipes.get(board.poem.targets[board.count]) : null
   const first = !game.tutorial && !game.sprint && !board.index && !board.found.length && !hint && !game.picked.length
   board.cells.forEach((ch, i) => {
     const [x, y] = center(i)
     c.save()
     c.translate(x, y)
+    c.scale(tileScale, tileScale)
     const selected = drag ? drag.part === i || drag.target === i : game.picked.includes(i)
     const wrong = fx && fx.type === 'wrong' && fx.path.includes(i)
     const light = guidedPair ? guidedPair.includes(ch) : hint ? hint.includes(i) : first && (ch === '氵' || ch === '青')
@@ -3495,6 +3528,52 @@ function partsPanel(v, game) {
 }
 
 module.exports = { drawParts, partsPanel, sprintBar }
+
+},
+"./partTiles": function(module, require) {
+// 各关追加的部件，每行六关。固定顺序便于旧存档补牌，新增组合由字表推导。
+module.exports = [
+  '木支禾火', '囗元采彡', '月生钅帛', '日月火因', '禾中山令', '火户氵肖', // 1–6
+  '门耳目艮', '月曼虫义', '扌旨讠只', '月兑扌末', '月欠讠吴', '辶力米立', // 7–12
+  '艹方忄京', '彳正鱼厥', '车圣艹泙', '艹何扌斤', '钅艮彳圣', '讠十山夹', // 13–18
+  '景彡钅中讠午穴力', '户尹宀兵', '日马纟己', '贝刂弓单', '忄赖氵胃', '酉心米女', // 19–24
+  '纟子禾刂', '艮子生斤', '足各黑土', '大州一火', '余斗天虫', '扌弗厂力', // 25–30
+  '吴责艹容', '纟逢冫令', '大主山夆', '因干宀奇', '丽鸟雨肖', '火子扌合', // 31–36
+  '山夕纟分', '艮纟子雨', '秋忄竹毛', '讠吾方攵', '马聚纟尧', '氵同冫水', // 37–42
+  '艮各雨路', '吴成艹耦', '心大因其', '大生牜攵', '秋心辶尺', '木黄讠寺', // 43–48
+  '雨齐纟奇', '聚甫身弓', '弋鸟夫见彡页犭袁', '聚肖讠兑尸云纟条', '聚小舌甘耒云艹夫', '山我冫争雨彐纟彖', // 49–54
+  '土寸竹干路鸟牜攵钅竟彳主', '马奇冖车莫日衤果钅助甲鸟', '氵王辶艮竹毛工页古攵采彡', '亻崔足沓钅帛纟奇', '因艮原心分贝女古', '聚秋鱼厥云鬼辶庶', // 55–60
+  '秋聚艹泙阝鬲公羽', '日业宀豕讠仑忄亡', '彳圣辶贵虫义日乍', '大可竹寺米分扌旨', '阝介己攵亠田氵间扌末马奇', '心壬扌掌肖刂宀示', // 61–66
+  '心广酉卒讠舌米立', '秋夂我鸟火丁钅中', '子阝忄赖果页又鸟彳正鱼厥', '门各扌白讠兑田心昭灬艹泙', '月旦艹化扌户衤皮宀豕比十', '钅勾忄每讠卖此糸日尧又土', // 67–72
+  '纟田辶扁厷隹竹寺', '牙鸟扌非景彡钅中', '忄亡宀兵扌掌肖刂', '亠尧艹约酉卒扌彐', '大寺氵军弓单我鸟', '冫令氵分讠音忄赖', // 73–78
+  '讠己鱼卢山石阝余', '免聚目民艹早去卩', '亠则丽鸟扌召雨肖', '纟录尸古厷隹竹寺', '酉争虫单冫令竹由', '巾央冈刂亡心马大', // 79–84
+  '因心歹戋穴规扌弗', '大里方攵艹采其月', '马聚纟尧衤由艹朱', '冫水石见弓长山夆', '扌览纟各日军白巾', '子小石卒厶口丽鸟扌召雨肖', // 85–90
+  '扌巴纟彖哥欠土曾', '钅竟彳主扌奂牜勿', '纟戋子瓜谷欠犭尤', '女子艹洛忄吾竹毛', '纟奇扌合艹办番羽', '纟酉身弓足宗艹卩', // 91–96
+  '亻十山隹犭袁彦页束负艹化', '心讠尸云冫京髟宾', '田日耒云艹夫钅垂', '火干讠司冫争雨彐', '口肃讠式竹干路鸟', '秋五冖车衤果钅助', // 97–102
+  '阝因矢豆竹毛采彡', '艮衣广户足沓钅帛', '大秋火暴日月扌甫', '马区兹心冫水山令', '吾少公羽亻乍门达', '讠仑忄亡舌甘耒云', // 103–108
+  '辶贵虫义纟勺日乍讠己冫争', '竹寺纟只路鸟牜攵', '因门亠田立日扌末马奇冖车', '心支宀示扌巴囗玉', '秋聚讠午辶元亻崔', '秋忄火丁钅中艹方', // 109–114
+  '因大彳正鱼厥云鬼', '因子讠兑田心昭灬', '大每艹化忄去衤皮', '此糸音心钅艮又土', '忄聚山夹竹寺米分', '纟非牙鸟景彡钅中', // 115–120
+  '水讠隹宀兵肖刂亡心雨相米分', '京酉禾丁页纟吉囗元钅勺足沓', '夂亻以贝刂弓单我鸟火丁钅中', '丁忄白禾子讠音果页鱼厥云鬼', '宾亻言鱼卢山石丨日米女禾多', '早去卩巾凡饣欠虫廷月旦衤皮', // 121–126
+  '交扌召氏日讠卖艹台尸至钅勾', '胡土曾足各辶舌尸古纟氏厷隹', '鸟冫令氵少竹由亻匕扌非景彡', '申辶孙冈刂亡心余斗天虫且力', '生穴规扌丁纟色厂力彳回艹约', '同其月纟责艹容林火又力贝刂弓单我鸟', // 127–132
+  '登衤由丬女纟逢冫令火丁忄赖又鸟彳正', '月石见弓长禾隹纟工鱼卢米女', '刂日军辶大白巾衤旦宀奇犭虫', '从亻山工凡讠平丽鸟扌召雨肖', '乎车斤纟彖哥欠足各大可厷隹', '古牜勿冫夌彐寸山夕虫单竹由', // 133–138
+  '兆五口日央辶孙冈刂亡心余斗', '非辶反艹仓氵莫竹毛穴规彳回亻言酉卒', '射艹办番羽小大忄昔林火贝刂', '酉艹卩虫累占戈丬士纟田马聚', '俞彦页束负艹化冫水石见弓长', '刂冫京髟宾彳非雨路纟各辶大', // 139–144
+  '朝艹夫钅垂尚手子小石卒工凡', '儿宓山雨彐讠青辶元哥欠足各', '风竹干女马路鸟牜攵钅竟彳主', '禾钅助田心甲鸟谷欠犭尤扌啇', '洛辶兆采彡亻昔讠寺户非竹毛歹戋穴规', '牙雨齐纟奇扌合艹办番羽讠射', // 145–150
+  '工日月火因马乔身弓足宗艹卩占戈丬士', '立冫水禾中山令弋鸟夫见彡页犭袁束负', '少门达尸云纟条冫京髟宾彳非', '此忄亡月巴舌甘耒云艹夫钅垂尚手田力', '勺虫义山我讠己冫争雨彐甲鸟', '工扌旨竹干路鸟牜攵钅竟彳主', // 151–156
+  '目月兑扌末冖车衤果钅助甲鸟', '欠雨相米分辶艮矢豆竹毛工页', '忝米立足沓钅帛雨齐纟奇扌合', '艮火山艹方忄京氵覃巩心扌甫马乔身弓', '同土啬彳正鱼厥云鬼马区兹心', '才车圣非心艹泙阝鬲讠兑尸云纟条冫京', // 157–162
+  '显艹何扌斤忄去衤皮宀豕门耳目艮舌甘', '卯音心纟冬彳圣虫义山我女古', '音辶扁厷隹山夹竹寺扌旨女马', '对扌非景彡钅中讠午穴力阝介', '阝氵奚艹古宀兵扌掌土唐肖刂', '又纟吉日京酉卒讠舌辶元钅勺', // 163–168
+  '鸟氵鱼弓单钅中辶不火山艹方', '勹忄赖氵胃果页彳正鱼厥云鬼辶庶马区', '斤山石丨日米女禾多艹牙讠兑田心昭灬', '刂饣我女马虫廷氵白衤皮宀豕', '卖艹台日爰尸至钅勾忄每纟冬', '向辶舌尸古日音大可厷隹竹寺', // 169–174
+  '州一火竹由女台牙鸟扌非景彡钅中讠午', '阝余斗天虫土申且力讠吾忄亡', '牙纟色扌弗日生彳回艹约丁页', '灬纟责艹容林火贝刂弓单我鸟', '古丬女纟逢木公火丁果页又鸟彳正鱼厥', '夆麻石亻主日免鱼卢艹牙阝余', // 175–180
+  '干衤旦宀奇目民艹早巾凡饣欠', '舌丽鸟扌召艹台尸至钅勾音心', '衣哥欠十又女子扌合纟录足各', '夕彐寸虫单冫令竹由景彡钅中', '户雨田艹早日央冈刂亡心马大', '告竹毛歹戋辶关穴规纟色彳回', // 181–186
+  '犬阝日讠吾忄昔艹采纟责林火贝刂弓单', '禾纟田木攵马聚车仑衤由艹朱冫令忄赖', '月艹化青争冫水石见弓长山夆', '军雨路扌览纟各衤旦犭虫目民', '支田力艹耦土成石卒工凡讠平丽鸟雨肖', '干雨彐辶元纟彖哥欠尸古日音厷隹山夹', // 187–192
+  '风路鸟氵四钅竟彳主石皮扌奂', '每秋心辶尺谷欠犭尤扌啇雨田', '黄采彡讠寺艹洛辶反竹毛禾日', '犬钅帛雨齐纟奇扌合艹办番羽', '帝火虫马乔身弓讠寸足宗艹卩占戈丬士', '立弋鸟夫见彡页氵也犭袁忄隹', // 193–198
+  '兑尸云纟条冫京髟宾彳非雨路', '此忄亡月巴舌甘亻俞耒云钅垂尚手子小', '乍山我讠司冫争雨彐甲鸟扌巴', '肃纟只氵先讠式竹干牜攵钅竟彳主扌奂', '巴马奇冖车衤果钅助田心甲鸟辶尺子瓜', '阝米分矢豆竹毛采彡亻昔歹戋', // 199–204
+  '崔辶力氵忝足沓钅帛雨齐纟奇', '士巩心日童目垂亻专火暴扌甫', '十彳正鱼厥云鬼辶庶马区兹心九日冫水', '肖非心亻火艹泙阝鬲公羽讠兑', '业衤皮宀豕忄亡舌甘耒云钅垂', '卯纟冬彳圣广廷辶贵虫义山我', // 205–210
+  '旦厷隹水日米分扌旨路鸟牜攵', '鸟穴力阝介马奇冖车衤果钅助', '八肖刂宀示亡心讠吴米分矢豆竹毛采彡', '啇酉卒讠午钅勺米立火尧足沓口牙月生', '度弓单讠牙我鸟钅中辶不艹方忄京巩心', '胃讠音忄赖果页木娄彳正鱼厥云鬼马区', // 211–216
+  '夌阝余讠兑田心舌辛昭灬车圣艹泙公羽', '子月旦艹化忄去宀豕比十耒云', '吏尸至钅勾忄每日青讠卖此糸纟冬又土', '子辶舌尸古纟田厷隹米分扌旨', '台竹由亻匕扌非景彡钅中讠午', '申且力忄亡白水艹古宀兵扌掌', // 217–222
+  '门彳回艹约丁页纟吉酉卒钅勺忄青米立', '月讠寺日广亻以贝刂弓单我鸟钅中辶不', '公冫令讠音果页又鸟彳正鱼厥', '可讠己日免鱼卢山石阝余田心舌辛昭灬', '朱辶寸犭虫目民艹早巾凡饣欠禾刂月旦', '冬氵舌丽鸟门日艹台尸至钅勾忄每此糸', // 223–228
+  '分扌合纟录土曾足各辶舌尸古大可厷隹', '木纟分虫单冫令一火牙鸟扌非景彡讠午', '青艹连辶孙冈刂亡心余斗宀兵', '禾扌口歹戋穴规彳回艹约丁页', '犬忄昔方攵艹采纟责林火讠寺贝刂弓单', '登匕日马聚车仑衤由纟逢冫令', // 229–234
+  '皮虫工禾中石见弓长山夆讠己', '大月昔雨路纟各白巾衤旦宀奇', '厶艹耦子小亻仑石卒工凡氵朝丽鸟扌召', '乎甲鸟辶元纟彖哥欠亻衣尸古', '彐牜攵钅竟彳主石皮艹户冫夌', '早氵乏子瓜谷欠犭尤五口纟戋', // 235–240
+]
 
 },
 "./poems": function(module, require) {
@@ -3964,7 +4043,7 @@ class View {
     const c = this.c
     c.textAlign = align
     c.textBaseline = 'middle'
-    c.font = size + 'px ' + this.platform.fonts[font]
+    c.font = size + 'px ' + (font === 'system' ? 'sans-serif' : this.platform.fonts[font])
     c.fillStyle = color
     c.fillText(str, x, y + (font === 'brush' ? 0.04 : 0.018) * size)
   }
@@ -4005,7 +4084,7 @@ class View {
     return item ? item.id : null
   }
 
-  button(id, label, symbol, x, y, w, h, primary = false, fs = 21) {
+  button(id, label, symbol, x, y, w, h, primary = false, fs = 21, font = 'serif') {
     const c = this.c
     this.region(id, x, y, w + 4, h + 7)
     c.save()
@@ -4022,7 +4101,7 @@ class View {
     const iconSize = label ? fs * 1.16 : h * 0.59
     const gap = label && symbol ? 8 : 0
     if (symbol) icon(c, symbol, -(label.length * fs + gap) / 2, 0, iconSize, primary ? '#ffe7a1' : jade)
-    if (label) this.text(label, symbol ? (iconSize + gap) / 2 : 0, 0, fs, fg)
+    if (label) this.text(label, symbol ? (iconSize + gap) / 2 : 0, 0, fs, fg, font)
     c.restore()
   }
 

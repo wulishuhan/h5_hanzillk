@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { Game } = require('../js/game')
 const { homeLayout } = require('../js/layout')
 const { View } = require('../js/view')
-const { lessons } = require('../js/parts')
+const { tutorialLesson } = require('../js/parts')
 const start = require('../js/app')
 
 function platform(ads) {
@@ -297,7 +297,7 @@ test('第一次进入用真实拖动和点选练习，误触和切后台不扣�
   t.after(() => app.visibility(true))
   const tap = (x,y) => { app.down(x,y); app.up(x,y) }
   const h = homeLayout(screen)
-  const d = layout(screen, lessons[0])
+  const d = layout(screen, tutorialLesson)
   const pos = i => [d.grid.x + (i % 4 + 0.5) * d.grid.dx, d.grid.y + (Math.floor(i / 4) + 0.5) * d.grid.dy]
   tap(h.w / 2 + 111 * h.scale, h.start + h.play * h.scale)
   assert.ok(labels.includes('新手练习'))

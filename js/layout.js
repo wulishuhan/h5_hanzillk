@@ -8,7 +8,7 @@ function layout(screen, poem) {
   const cap = narrow ? navY + 32 * nav : top + h * 0.024
   const free = h - cap - bottom - h * 0.035
   const stepX = (poem.parts ? 432 : 450) / poem.cols
-  const stepY = poem.parts ? 102 : poem.rows > 4 ? Math.min(77, stepX * 1.1) : Math.max(79, stepX)
+  const stepY = poem.parts ? Math.min(102, stepX) : poem.rows > 4 ? Math.min(77, stepX * 1.1) : Math.max(79, stepX)
   const boardH = stepY * poem.rows + 30
   const baseH = boardH + (poem.parts ? 432 : 337)
   const scale = Math.min(w * 0.92 / 480, free / baseH, 1.48)

@@ -207,13 +207,16 @@ function drawParts(v, game, now, drag, number) {
   c.translate(-240, boardY)
   v.boardFrame()
   c.restore()
-  const center = i => [(i % 4 - 1.5) * stepX, boardY + 15 + (Math.floor(i / 4) + 0.5) * stepY]
+  const cols = board.poem.cols
+  const center = i => [(i % cols + 0.5 - cols / 2) * stepX, boardY + 15 + (Math.floor(i / cols) + 0.5) * stepY]
+  const tileScale = Math.min(1, stepX / 104, stepY / 100)
   const guidedPair = game.tutorial && !board.done ? recipes.get(board.poem.targets[board.count]) : null
   const first = !game.tutorial && !game.sprint && !board.index && !board.found.length && !hint && !game.picked.length
   board.cells.forEach((ch, i) => {
     const [x, y] = center(i)
     c.save()
     c.translate(x, y)
+    c.scale(tileScale, tileScale)
     const selected = drag ? drag.part === i || drag.target === i : game.picked.includes(i)
     const wrong = fx && fx.type === 'wrong' && fx.path.includes(i)
     const light = guidedPair ? guidedPair.includes(ch) : hint ? hint.includes(i) : first && (ch === '氵' || ch === '青')

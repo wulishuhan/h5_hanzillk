@@ -1,7 +1,7 @@
 const poems = require('./poems')
 const { Puzzle, adjacent, validRoutes, opening } = require('./puzzle')
 const { Challenge, duration } = require('./challenge')
-const { PartsBoard, lessons, recipes } = require('./parts')
+const { PartsBoard, lessons, recipes, tutorialLesson } = require('./parts')
 const { Goals, MAX_TICKETS } = require('./goals')
 const { Metrics } = require('./metrics')
 const { DailyPuzzle } = require('./dailyPuzzle')
@@ -317,7 +317,7 @@ class Game {
   startTutorial(target) {
     this.home = false
     this.tutorial = target
-    this.parts = this.puzzle = new PartsBoard(0)
+    this.parts = this.puzzle = new PartsBoard(0, {}, false, tutorialLesson)
     this.resetRound()
   }
 

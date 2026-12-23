@@ -68,11 +68,29 @@ function makeLesson([index, start, words, extra, needs = ''], i) {
 
 // 先定下旧关的藏字，扩充字典时不会改动玩家已集齐的字册。
 addRecipes(stages, extras)
-const lessons = stages.map(makeLesson)
+const baseLessons = stages.map(makeLesson)
 for (const expansion of [require('./partStages'), require('./extraParts')]) {
   addRecipes(expansion.stages, expansion.extras)
-  for (const row of expansion.stages) lessons.push(makeLesson(row, lessons.length))
+  for (const row of expansion.stages) baseLessons.push(makeLesson(row, baseLessons.length))
 }
+
+const extraTiles = require('./partTiles')
+function expandLesson(base, i) {
+  const added = [...extraTiles[i]]
+  const pieces = base.pieces.concat(added)
+  const cols = pieces.length <= 16 ? 4 : 5
+  // 保持原字册顺序与提示优先级，只在末尾加入涉及新牌的藏字。
+  const bonus = base.bonus.slice()
+  for (const [ch, pair] of recipes) {
+    if ((added.includes(pair[0]) || added.includes(pair[1])) && pair[0] !== pair[1] &&
+        pieces.includes(pair[0]) && pieces.includes(pair[1])) bonus.push(ch)
+  }
+  const opening = base.opening && base.opening.concat(added)
+  return { ...base, pieces, bonus, opening, cols, rows: pieces.length / cols }
+}
+
+const tutorialLesson = baseLessons[0]
+const lessons = baseLessons.map(expandLesson)
 
 function validPieces(saved, pieces) {
   return Array.isArray(saved) && saved.length === pieces.length &&
@@ -81,13 +99,15 @@ function validPieces(saved, pieces) {
 }
 
 class PartsBoard {
-  constructor(index, saved = {}, replay = false) {
+  constructor(index, saved = {}, replay = false, lesson = lessons[index]) {
     this.index = index
-    this.poem = lessons[index]
+    this.poem = lesson
     const { targets, bonus, opening, pieces, unlocks } = this.poem
     this.words = unlocks.concat(targets, bonus)
-    this.cells = !replay && validPieces(saved.cells, pieces) ? saved.cells.slice() :
-      opening && !replay ? opening.slice() : shuffled(pieces, Math.random)
+    const old = baseLessons[index].pieces
+    if (!replay && validPieces(saved.cells, pieces)) this.cells = saved.cells.slice()
+    else if (!replay && validPieces(saved.cells, old)) this.cells = saved.cells.concat(pieces.slice(old.length))
+    else this.cells = opening && !replay ? opening.slice() : shuffled(pieces, Math.random)
     this.found = this.words.filter(ch => Array.isArray(saved.found) && saved.found.includes(ch) &&
       (!replay || bonus.includes(ch)))
     this.helped = !replay && saved.helped === true
@@ -160,4 +180,4 @@ class PartsBoard {
   }
 }
 
-module.exports = { PartsBoard, lessons, recipes }
+module.exports = { PartsBoard, lessons, recipes, tutorialLesson }
