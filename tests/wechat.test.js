@@ -132,7 +132,7 @@ test('模拟微信的触摸、切后台、屏幕变化和资源加载', t => {
     events.TouchEnd(event)
   }
   const home = homeLayout({ width: 390, height: 844, top: 88, bottom: 34 })
-  tap(home.w / 2 - 111 * home.scale, home.start + home.play * home.scale)
+  tap(home.w / 2, home.start + home.normalY * home.scale)
   assert.ok(labels.includes('新手练习'))
   const entry = layout({ width: 390, height: 844, top: 88, bottom: 34 }, lessons[0])
   tap(entry.w - entry.margin - 36 * entry.nav, entry.navY)

@@ -50,7 +50,7 @@ function homeLayout(screen) {
   return {
     w, h, top, bottom, scale, start, extra,
     title: 142 + extra * 0.14, tiles: 298 + extra * 0.31,
-    play: 493 + extra * 0.54,
+    normalY: 435 + extra * 0.52, sprintY: 555 + extra * 0.61,
     tools: 735 + extra * 0.88, actionsY: 785 + extra * 0.86, messageY: 721 + extra * 0.74,
     panelScale: Math.min(w * 0.94 / 440, (available - 16) / 550, 1.22)
   }

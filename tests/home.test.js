@@ -186,7 +186,9 @@ test('首页在小屏、微信胶囊、平板和横屏下保留操作安全区',
     assert.ok(d.start >= top - 0.01)
     assert.ok(d.start + (d.tools + 50) * d.scale <= height - bottom)
     assert.ok(d.scale * 464 < width)
-    assert.ok(d.tools - 48 > d.play + 80)
+    assert.ok(d.normalY - 51 > d.tiles + 64)
+    assert.ok(d.sprintY - d.normalY > 110)
+    assert.ok(d.tools - 55 > d.sprintY + 110)
     const labels = []
     const ctx = new Proxy({
       createLinearGradient: () => ({addColorStop() {}}),
@@ -209,9 +211,11 @@ test('首页在小屏、微信胶囊、平板和横屏下保留操作安全区',
     assert.equal(at(100, 38), 'gameClub')
     assert.equal(at(197, 38), 'sound')
     assert.equal(at(-149, 38), 'tutorial')
-    assert.equal(at(-111, d.play), 'normalHome')
-    assert.equal(at(111, d.play), 'sprintHome')
-    assert.ok(!at(0, d.play))
+    for (const x of [-165, 0, 165]) {
+      assert.equal(at(x, d.normalY), 'normalHome')
+      assert.equal(at(x, d.sprintY), 'sprintHome')
+      assert.ok(!at(x, (d.normalY + d.sprintY) / 2))
+    }
     assert.ok(!at(-143, d.tiles))
     assert.equal(at(-140, d.tools), 'partsLevels')
     assert.equal(at(0, d.tools), 'quiz')
@@ -299,7 +303,7 @@ test('第一次进入用真实拖动和点选练习，误触和切后台不扣�
   const h = homeLayout(screen)
   const d = layout(screen, tutorialLesson)
   const pos = i => [d.grid.x + (i % 4 + 0.5) * d.grid.dx, d.grid.y + (Math.floor(i / 4) + 0.5) * d.grid.dy]
-  tap(h.w / 2 + 111 * h.scale, h.start + h.play * h.scale)
+  tap(h.w / 2, h.start + h.sprintY * h.scale)
   assert.ok(labels.includes('新手练习'))
   tap(...pos(2))
   assert.ok(labels.includes('试试两块金色的字牌'))

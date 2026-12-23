@@ -249,7 +249,7 @@ test('真实触摸路径可从首页开局、超时、点击视频并恢复，�
   const h = homeLayout(screen)
   const d = layout(screen, lessons[0])
   const panel = (x, y) => tap(d.w / 2 + x * d.panelScale, (d.h + d.top - d.bottom) / 2 + (y - 270) * d.panelScale)
-  tap(h.w / 2 + 111 * h.scale, h.start + h.play * h.scale)
+  tap(h.w / 2, h.start + h.sprintY * h.scale)
   tap(d.w - d.margin - 36 * d.nav, d.navY)
   now += 60000
   app.render()

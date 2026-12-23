@@ -2465,26 +2465,33 @@ function landscape(c, timed, base) {
 function playButton(v, timed, level) {
   const c = v.c
   const id = timed ? 'sprintHome' : 'normalHome'
-  const x = timed ? 111 : -111
-  const y = v.d.play
+  const y = timed ? v.d.sprintY : v.d.normalY
   const [top, bottom, edge] = timed
     ? ['#f2984b', '#a22919', '#782313']
     : ['#60b9aa', '#104c43', '#0b3934']
-  v.region(id, x, y, 206, 180)
+  v.region(id, 0, y, 404, 102)
   c.save()
-  c.translate(x, y + (v.pressed === id ? 4 : 0))
-  box(c, -103, -81, 206, 182, 24, 'rgba(60,35,15,0.2)')
-  box(c, -103, -85, 206, 180, 24, edge)
-  box(c, -103, -90, 206, 180, 24, gradient(c, -90, 90, top, bottom), '#ffe2a4', 2)
+  c.translate(0, y + (v.pressed === id ? 4 : 0))
+  box(c, -202, -42, 404, 104, 24, 'rgba(60,35,15,0.2)')
+  box(c, -202, -46, 404, 102, 24, edge)
+  box(c, -202, -51, 404, 102, 24, gradient(c, -51, 85, top, bottom), '#ffe2a4', 2)
   c.save()
   c.clip()
+  c.save()
+  c.translate(-119, 49)
   landscape(c, timed, bottom)
   c.restore()
-  box(c, -97, -84, 194, 168, 19, null, '#ffda97', 1.3)
-  v.text(timed ? '限时模式' : '普通模式', 0, 9, 39, '#fff9df', 'brush')
-  box(c,-85,36,170,37,18,edge)
+  const fade = c.createLinearGradient(-92, 0, -23, 0)
+  fade.addColorStop(0, 'rgba(0,0,0,0)')
+  fade.addColorStop(1, bottom)
+  c.fillStyle = fade
+  c.fillRect(-92, -51, 295, 103)
+  c.restore()
+  box(c, -196, -45, 392, 90, 19, null, '#ffda97', 1.3)
+  v.text(timed ? '限时模式' : '普通模式', 45, -15, 38, '#fff9df', 'brush')
   const rule = timed ? SPRINT.duration / 1000 + ' 秒' : '不限时'
-  v.text('第 ' + (level + 1) + ' 关 · ' + rule, 0, 54, 19, '#ffedbd')
+  v.text('第 ' + (level + 1) + ' 关 · ' + rule, 45, 23, 19, '#ffedbd')
+  icon(c, 'nextPage', 166, 0, 26, '#ffda97')
   c.restore()
 }
 
@@ -2504,8 +2511,8 @@ function drawHome(v, game, now) {
   playButton(v, false, game.destination('parts').index)
   playButton(v, true, game.data.parts.sprintLevel ?? 0)
   if (game.needsTutorial) {
-    v.mist(0, v.d.play + 133, 460, 83, 0.99)
-    v.text('首次先练习三个字，不计时', 0, v.d.play + 133, 19, ink)
+    v.mist(0, v.d.sprintY + 92, 460, 80, 0.99)
+    v.text('首次先练习三个字，不计时', 0, v.d.sprintY + 92, 19, ink)
   }
   // 一行保留常用入口，其他玩法与个人记录收进菜单。
   box(c, -212, y - 43, 424, 93, 4, 'rgba(81,47,18,0.21)')
@@ -2677,7 +2684,7 @@ function homeLayout(screen) {
   return {
     w, h, top, bottom, scale, start, extra,
     title: 142 + extra * 0.14, tiles: 298 + extra * 0.31,
-    play: 493 + extra * 0.54,
+    normalY: 435 + extra * 0.52, sprintY: 555 + extra * 0.61,
     tools: 735 + extra * 0.88, actionsY: 785 + extra * 0.86, messageY: 721 + extra * 0.74,
     panelScale: Math.min(w * 0.94 / 440, (available - 16) / 550, 1.22)
   }
