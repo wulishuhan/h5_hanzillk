@@ -75,6 +75,17 @@ for (const expansion of [require('./partStages'), require('./extraParts')]) {
 }
 
 const extraTiles = require('./partTiles')
+
+// 一次有效拼字指补诗、解锁或首次找出一个藏字。十关一组，尾关冲刺，下一组先回落。
+function difficulty(number) {
+  const step = number % 10
+  if (!step) return number === 10 ? 7 : number <= 60 ? 8 : number <= 100 ? 9 : 10
+  const base = number <= 5 ? 3 : number <= 15 ? 4 : number <= 30 ? 5 :
+    number <= 60 ? 6 : number <= 100 ? 7 : number <= 160 ? 8 : 9
+  if (step <= 2 && number > 10) return base - 1
+  return Math.min(9, base + Number(step >= 7))
+}
+
 function expandLesson(base, i) {
   const added = [...extraTiles[i]]
   const pieces = base.pieces.concat(added)
@@ -86,7 +97,9 @@ function expandLesson(base, i) {
         pieces.includes(pair[0]) && pieces.includes(pair[1])) bonus.push(ch)
   }
   const opening = base.opening && base.opening.concat(added)
-  return { ...base, pieces, bonus, opening, cols, rows: pieces.length / cols }
+  const challenge = (i + 1) % 10 === 0
+  const quota = Math.max(0, difficulty(i + 1) - base.targets.length - base.unlocks.length)
+  return { ...base, pieces, bonus, opening, cols, rows: pieces.length / cols, challenge, quota }
 }
 
 const tutorialLesson = baseLessons[0]
@@ -106,25 +119,39 @@ class PartsBoard {
     this.words = unlocks.concat(targets, bonus)
     const old = baseLessons[index].pieces
     if (!replay && validPieces(saved.cells, pieces)) this.cells = saved.cells.slice()
+    else if (!replay && index >= 100 && index < 120 && validPieces(saved.cells, pieces.slice(0, 20))) {
+      this.cells = saved.cells.concat(pieces.slice(20))
+    }
     else if (!replay && validPieces(saved.cells, old)) this.cells = saved.cells.concat(pieces.slice(old.length))
     else this.cells = opening && !replay ? opening.slice() : shuffled(pieces, Math.random)
-    this.found = this.words.filter(ch => Array.isArray(saved.found) && saved.found.includes(ch) &&
-      (!replay || bonus.includes(ch)))
-    this.helped = !replay && saved.helped === true
     this.best = Number.isInteger(saved.best) && saved.best >= 1 && saved.best <= 3 ? saved.best : 0
+    // 旧版本已过关的盘面保留通关状态，主动重玩才启用新目标。
+    const cleared = this.best && Array.isArray(saved.found) && targets.every(ch => saved.found.includes(ch))
+    this.quota = !replay && cleared && (saved.quota == null || saved.quota === 0) ? 0 : lesson.quota || 0
+    this.found = this.words.filter(ch => Array.isArray(saved.found) && saved.found.includes(ch) &&
+      (!replay || (!this.quota && bonus.includes(ch))))
+    // 藏字任务需在本局完成，字册里的历史记录仍可查看。
+    this.archive = bonus.filter(ch => (Array.isArray(saved.archive) && saved.archive.includes(ch)) ||
+      (replay && this.quota && Array.isArray(saved.found) && saved.found.includes(ch)))
+    this.helped = !replay && saved.helped === true
   }
 
   get count() { return this.poem.targets.filter(ch => this.found.includes(ch)).length }
   get filled() { return this.poem.blanks.filter(ch => this.found.includes(ch)).length }
-  get done() { return this.count === this.poem.targets.length }
+  get poemDone() { return this.count === this.poem.targets.length }
+  get bonusLeft() { return Math.max(0, this.quota - this.hiddenCount) }
+  get done() { return this.poemDone && !this.bonusLeft }
+  get remaining() { return this.poem.targets.length - this.count + this.locked.length + this.bonusLeft }
   get hiddenCount() { return this.poem.bonus.filter(ch => this.found.includes(ch)).length }
   // 每个收集到的字值 50 分，诗中缺字另加 50 分，重复空格只算一次。
   get score() { return (this.count + this.found.length) * 50 }
-  get stars() { return this.done ? 1 + Number(!this.helped) + Number(this.hiddenCount > 0) : 0 }
+  get extraStar() { return this.hiddenCount > this.quota }
+  get stars() { return this.done ? 1 + Number(!this.helped) + Number(this.extraStar) : 0 }
   get locked() { return this.poem.unlocks.filter(ch => !this.found.includes(ch)) }
 
   save() {
-    return { cells: this.cells.slice(), found: this.found.slice(), helped: this.helped, best: this.best }
+    return { cells: this.cells.slice(), found: this.found.slice(), helped: this.helped, best: this.best,
+      quota: this.quota, archive: this.archive.slice() }
   }
 
   shuffle() { this.cells = shuffled(this.cells, Math.random) }
@@ -151,7 +178,7 @@ class PartsBoard {
   }
 
   hint(selected) {
-    const pool = this.locked.length ? this.locked : this.done ? this.poem.bonus : this.poem.targets
+    const pool = this.locked.length ? this.locked : this.poemDone ? this.poem.bonus : this.poem.targets
     const missing = pool.filter(ch => !this.found.includes(ch))
     if (!missing.length) return null
     if (!this.done) this.helped = true

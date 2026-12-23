@@ -141,7 +141,8 @@ class Game {
 
   partsCompleted(i) {
     const row = this.data.parts.rounds[i]
-    return !!row && lessons[i].targets.every(ch => row.found.includes(ch))
+    return !!row && lessons[i].targets.every(ch => row.found.includes(ch)) &&
+      lessons[i].bonus.filter(ch => row.found.includes(ch)).length >= row.quota
   }
 
   track(event, scene) {
@@ -385,6 +386,7 @@ class Game {
     const s = this.sprint
     if (!s || this.dialog !== 'sprintLost' || s.revived || (!video && !this.goals.spend())) return false
     s.revived = true
+    s.hintAvailable = this.parts.poem.challenge
     s.hearts = Math.min(SPRINT.hearts, s.hearts + 1)
     s.limit += SPRINT.revive
     this.notice = null
@@ -418,6 +420,10 @@ class Game {
     } else if (!this.dialog && !this.complete) {
       if (name === 'pause') this.stopSprint('sprintPause')
       if (name === 'shuffle') this.partsAction(name)
+      if (name === 'sprintHint' && !this.hidden && this.sprint.hintAvailable) {
+        this.sprint.hintAvailable = false
+        this.partsAction('hint')
+      }
     }
   }
 

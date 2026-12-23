@@ -1315,7 +1315,8 @@ class Game {
 
   partsCompleted(i) {
     const row = this.data.parts.rounds[i]
-    return !!row && lessons[i].targets.every(ch => row.found.includes(ch))
+    return !!row && lessons[i].targets.every(ch => row.found.includes(ch)) &&
+      lessons[i].bonus.filter(ch => row.found.includes(ch)).length >= row.quota
   }
 
   track(event, scene) {
@@ -1559,6 +1560,7 @@ class Game {
     const s = this.sprint
     if (!s || this.dialog !== 'sprintLost' || s.revived || (!video && !this.goals.spend())) return false
     s.revived = true
+    s.hintAvailable = this.parts.poem.challenge
     s.hearts = Math.min(SPRINT.hearts, s.hearts + 1)
     s.limit += SPRINT.revive
     this.notice = null
@@ -1592,6 +1594,10 @@ class Game {
     } else if (!this.dialog && !this.complete) {
       if (name === 'pause') this.stopSprint('sprintPause')
       if (name === 'shuffle') this.partsAction(name)
+      if (name === 'sprintHint' && !this.hidden && this.sprint.hintAvailable) {
+        this.sprint.hintAvailable = false
+        this.partsAction('hint')
+      }
     }
   }
 
@@ -2861,6 +2867,17 @@ for (const expansion of [require('./partStages'), require('./extraParts')]) {
 }
 
 const extraTiles = require('./partTiles')
+
+// 一次有效拼字指补诗、解锁或首次找出一个藏字。十关一组，尾关冲刺，下一组先回落。
+function difficulty(number) {
+  const step = number % 10
+  if (!step) return number === 10 ? 7 : number <= 60 ? 8 : number <= 100 ? 9 : 10
+  const base = number <= 5 ? 3 : number <= 15 ? 4 : number <= 30 ? 5 :
+    number <= 60 ? 6 : number <= 100 ? 7 : number <= 160 ? 8 : 9
+  if (step <= 2 && number > 10) return base - 1
+  return Math.min(9, base + Number(step >= 7))
+}
+
 function expandLesson(base, i) {
   const added = [...extraTiles[i]]
   const pieces = base.pieces.concat(added)
@@ -2872,7 +2889,9 @@ function expandLesson(base, i) {
         pieces.includes(pair[0]) && pieces.includes(pair[1])) bonus.push(ch)
   }
   const opening = base.opening && base.opening.concat(added)
-  return { ...base, pieces, bonus, opening, cols, rows: pieces.length / cols }
+  const challenge = (i + 1) % 10 === 0
+  const quota = Math.max(0, difficulty(i + 1) - base.targets.length - base.unlocks.length)
+  return { ...base, pieces, bonus, opening, cols, rows: pieces.length / cols, challenge, quota }
 }
 
 const tutorialLesson = baseLessons[0]
@@ -2892,25 +2911,39 @@ class PartsBoard {
     this.words = unlocks.concat(targets, bonus)
     const old = baseLessons[index].pieces
     if (!replay && validPieces(saved.cells, pieces)) this.cells = saved.cells.slice()
+    else if (!replay && index >= 100 && index < 120 && validPieces(saved.cells, pieces.slice(0, 20))) {
+      this.cells = saved.cells.concat(pieces.slice(20))
+    }
     else if (!replay && validPieces(saved.cells, old)) this.cells = saved.cells.concat(pieces.slice(old.length))
     else this.cells = opening && !replay ? opening.slice() : shuffled(pieces, Math.random)
-    this.found = this.words.filter(ch => Array.isArray(saved.found) && saved.found.includes(ch) &&
-      (!replay || bonus.includes(ch)))
-    this.helped = !replay && saved.helped === true
     this.best = Number.isInteger(saved.best) && saved.best >= 1 && saved.best <= 3 ? saved.best : 0
+    // 旧版本已过关的盘面保留通关状态，主动重玩才启用新目标。
+    const cleared = this.best && Array.isArray(saved.found) && targets.every(ch => saved.found.includes(ch))
+    this.quota = !replay && cleared && (saved.quota == null || saved.quota === 0) ? 0 : lesson.quota || 0
+    this.found = this.words.filter(ch => Array.isArray(saved.found) && saved.found.includes(ch) &&
+      (!replay || (!this.quota && bonus.includes(ch))))
+    // 藏字任务需在本局完成，字册里的历史记录仍可查看。
+    this.archive = bonus.filter(ch => (Array.isArray(saved.archive) && saved.archive.includes(ch)) ||
+      (replay && this.quota && Array.isArray(saved.found) && saved.found.includes(ch)))
+    this.helped = !replay && saved.helped === true
   }
 
   get count() { return this.poem.targets.filter(ch => this.found.includes(ch)).length }
   get filled() { return this.poem.blanks.filter(ch => this.found.includes(ch)).length }
-  get done() { return this.count === this.poem.targets.length }
+  get poemDone() { return this.count === this.poem.targets.length }
+  get bonusLeft() { return Math.max(0, this.quota - this.hiddenCount) }
+  get done() { return this.poemDone && !this.bonusLeft }
+  get remaining() { return this.poem.targets.length - this.count + this.locked.length + this.bonusLeft }
   get hiddenCount() { return this.poem.bonus.filter(ch => this.found.includes(ch)).length }
   // 每个收集到的字值 50 分，诗中缺字另加 50 分，重复空格只算一次。
   get score() { return (this.count + this.found.length) * 50 }
-  get stars() { return this.done ? 1 + Number(!this.helped) + Number(this.hiddenCount > 0) : 0 }
+  get extraStar() { return this.hiddenCount > this.quota }
+  get stars() { return this.done ? 1 + Number(!this.helped) + Number(this.extraStar) : 0 }
   get locked() { return this.poem.unlocks.filter(ch => !this.found.includes(ch)) }
 
   save() {
-    return { cells: this.cells.slice(), found: this.found.slice(), helped: this.helped, best: this.best }
+    return { cells: this.cells.slice(), found: this.found.slice(), helped: this.helped, best: this.best,
+      quota: this.quota, archive: this.archive.slice() }
   }
 
   shuffle() { this.cells = shuffled(this.cells, Math.random) }
@@ -2937,7 +2970,7 @@ class PartsBoard {
   }
 
   hint(selected) {
-    const pool = this.locked.length ? this.locked : this.done ? this.poem.bonus : this.poem.targets
+    const pool = this.locked.length ? this.locked : this.poemDone ? this.poem.bonus : this.poem.targets
     const missing = pool.filter(ch => !this.found.includes(ch))
     if (!missing.length) return null
     if (!this.done) this.helped = true
@@ -3121,7 +3154,8 @@ function scroll(v, board, merging, number, game) {
   const { lines, source, targets, blanks, bonus } = board.poem
   const top = 78 + extra * 0.1
   const y = 171 + extra * 0.25
-  const title = game.tutorial ? '清明  ·  杜牧' : '第' + number + '关  ·  ' + source.author
+  const title = game.tutorial ? '清明  ·  杜牧' : '第' + number + '关  ·  ' +
+    (board.poem.challenge ? '挑战关' : source.author)
   if (!game.sprint) {
     if (game.tutorial) {
       line(c, [-72,26,72,26], '#ba995d', 2)
@@ -3176,8 +3210,10 @@ function scroll(v, board, merging, number, game) {
     diamond(c, x, cy, 7, gold)
     diamond(c, x, cy, 5.5, i < board.filled ? jade : '#fffae6')
   }
-  const status = game.sprint ? board.score + ' 分' : '藏字 ' + board.hiddenCount + '/' + bonus.length
-  v.text(status, 205, cy, 19, ink, 'serif', 'right')
+  const status = board.quota && !board.done
+    ? '找藏字 ' + Math.min(board.quota, board.hiddenCount) + '/' + board.quota
+    : game.sprint ? board.score + ' 分' : '藏字 ' + board.hiddenCount + '/' + bonus.length
+  v.text(status, 205, cy, 19, board.bonusLeft ? red : ink, 'serif', 'right')
   if (!game.sprint) v.region('album', 167, cy, 136, 42)
   return destination || [164, cy]
 }
@@ -3275,8 +3311,12 @@ function controls(v, game, drag) {
     }
   } else if (game.notice) {
     v.text(game.notice.text, 0, y, 21, game.fx && game.fx.type === 'wrong' ? red : jade)
+  } else if (board.poemDone && board.bonusLeft) {
+    v.text('诗句已补全，再找 ' + board.bonusLeft + ' 个不同的藏字', 0, y, 20, red)
   } else if (board.locked.length) {
     v.text('先拼出“' + board.locked.join('”和“') + '”，解锁新部件', 0, y, 21, red)
+  } else if (board.bonusLeft && !board.count) {
+    v.text('补全诗句，拼出任意 ' + board.quota + ' 个藏字', 0, y, 20, jade)
   } else {
     const message = complete ? '本关字册已集齐' : board.done ? '还能找藏字' :
       board.count ? '部件可以重复使用' : '拖动或点选两块拼字'
@@ -3285,7 +3325,10 @@ function controls(v, game, drag) {
     else v.text(message, 0, y, 20, ink)
   }
   if (game.sprint) {
-    v.button('shuffle', '重排', 'shuffle', 0, actionsY, 196, 54, true)
+    if (game.sprint.hintAvailable) {
+      v.button('shuffle', '重排', 'shuffle', -102, actionsY, 174, 54)
+      v.button('sprintHint', '提示 1 次', 'hint', 102, actionsY, 174, 54, true)
+    } else v.button('shuffle', '重排', 'shuffle', 0, actionsY, 196, 54, true)
     return
   }
   v.button(board.done ? 'partsWin' : 'shuffle', board.done ? '成绩' : '重排',
@@ -3367,13 +3410,14 @@ function drawParts(v, game, now, drag, number) {
 function album(v, game) {
   const b = game.parts
   const start = game.page * BOOK_PAGE
-  v.text('入诗 ' + b.count + '/' + b.poem.targets.length + '     藏字 ' + b.hiddenCount + '/' + b.poem.bonus.length,
+  const collected = new Set([...b.archive, ...b.found.filter(ch => b.poem.bonus.includes(ch))]).size
+  v.text('入诗 ' + b.count + '/' + b.poem.targets.length + '     藏字 ' + collected + '/' + b.poem.bonus.length,
     0, 100, 18, jade)
   b.words.slice(start, start + BOOK_PAGE).forEach((ch, i) => {
     const [a, second] = recipes.get(ch)
     const x = i % 2 ? 89 : -89
     const y = 151 + Math.floor(i / 2) * 71
-    const found = b.found.includes(ch)
+    const found = b.found.includes(ch) || b.archive.includes(ch)
     const bonus = b.poem.bonus.includes(ch)
     const color = bonus ? '#9d611b' : jade
     box(v.c, x - 84, y - 31, 168, 62, 10, '#fffaed', '#dfbf88')
@@ -3400,14 +3444,14 @@ function victory(v, board) {
   v.sourceLabel(source, 166)
   lines.forEach((str, i) => v.text(str, 0, 219 + i * 46, 35, ink, 'brush'))
   v.text(board.score + ' 分    ·    藏字 ' + board.hiddenCount + ' / ' + bonus.length, 0, 320, 20, jade)
-  const awards = [['补全诗句', true], ['不用提示', !board.helped], ['发现藏字', board.hiddenCount > 0]]
+  const awards = [['完成目标', true], ['不用提示', !board.helped], ['多找一字', board.extraStar]]
   awards.forEach(([label, earned], i) => {
     const x = (i - 1) * 116
     star(v.c, x - 35, 369, 11, earned)
     v.text(label, x + 13, 369, 17, earned ? '#844522' : '#806e59')
   })
   const more = board.hiddenCount < bonus.length
-  const note = !board.hiddenCount ? '再拼出一个藏字，就能多拿一星' :
+  const note = !board.extraStar ? '再拼出一个藏字，就能多拿一星' :
     more ? '诗句已补全，还能发现更多藏字' : '本关字册已全部集齐'
   v.text(note, 0, 420, 17, red)
   v.button(more ? 'close' : 'album', more ? '继续找字' : '查看字册', null, -88, 483, 154, 50, false, 19)
@@ -3434,9 +3478,9 @@ function levels(v, game) {
     if (row && row.best) {
       for (let s = 0; s < 3; s++) star(v.c, 23 + s * 21, y, 10, s < row.best)
     }
-    const label = row ? row.found.length + '/' + (stage.targets.length + stage.bonus.length + stage.unlocks.length) + ' 字' :
-      stage.unlocks.length ? '连环拼字' : stage.targets.length + ' 字待拼'
-    v.text(label, 159, y, 16, active ? color : '#745c3e', 'serif', 'right')
+    const label = stage.challenge ? '挑战关' : row ? row.found.length + '/' + (stage.targets.length + stage.bonus.length + stage.unlocks.length) + ' 字' :
+      stage.quota ? stage.quota + ' 个藏字' : stage.unlocks.length ? '连环拼字' : stage.targets.length + ' 字待拼'
+    v.text(label, 159, y, 16, active ? color : stage.challenge ? red : '#745c3e', 'serif', 'right')
   })
   v.levelPager(game.page, Math.ceil(lessons.length / PAGE))
 }
@@ -3481,19 +3525,23 @@ function sprintPanel(v, game) {
   v.sourceLabel(lessons[index].source, 110 + spread)
   if (lost) collection(v, parts.poem.targets.map(ch => parts.found.includes(ch) ? ch : null), 0, 164 + spread * 2, 300)
   else hearts(v.c, 0, 164, intro ? SPRINT.hearts : sprint.hearts)
-  const heading = intro ? SPRINT.duration / 1000 + ' 秒补全诗句' : won ? '用时 ' + time(game.elapsed) :
-    lost && parts.count ? '还差 ' + (parts.poem.targets.length - parts.count) + ' 个字' :
+  const heading = intro ? SPRINT.duration / 1000 + ' 秒完成目标' : won ? '用时 ' + time(game.elapsed) :
+    parts.poemDone && parts.bonusLeft ? '还差 ' + parts.bonusLeft + ' 个藏字' :
+    lost && parts.found.length ? '还差 ' + parts.remaining + ' 个字' :
       '已拼 ' + parts.count + ' / ' + parts.poem.targets.length + ' 字'
   v.text(heading, 0, 220 + spread * 3, 32, jade, 'brush')
   const benefit = lost && (canRevive || video)
-    ? '保留进度，加 ' + SPRINT.revive / 1000 + ' 秒' + (sprint.hearts < SPRINT.hearts ? '和一颗心' : '')
+    ? (parts.poem.challenge ? '加 ' : '保留进度，加 ') + SPRINT.revive / 1000 + ' 秒' +
+      (sprint.hearts < SPRINT.hearts ? '和一颗心' : '') + (parts.poem.challenge ? '，提示 1 次' : '')
     : '可免费重试，或去每日任务领券'
-  const lines = intro ? ['拼错扣一颗心，重复拼字不扣心', '没有提示，藏字只加分不加时', '每局最多续玩一次，普通进度保留'] :
+  const quota = intro ? lessons[index].quota : parts.quota
+  const task = quota ? '补全诗句，拼出任意 ' + quota + ' 个藏字' : '没有提示，藏字只加分不加时'
+  const lines = intro ? ['拼错扣一颗心，重复拼字不扣心', task, '每局最多续玩一次，普通进度保留'] :
     won ? [...parts.poem.lines, game.record ? '刷新本关最快纪录' : '本关最快 ' + time(best)] :
     lost ? ['剩余 ' + Math.ceil(game.left / 1000) + ' 秒    ·    藏字 ' + parts.hiddenCount,
       game.notice ? game.notice.text : sprint.revived ? '本局已续玩，可免费重试' :
       game.pendingAd ? '等待播放结果' : benefit] :
-    ['剩余 ' + Math.ceil(game.left / 1000) + ' 秒', '拼错扣一颗心，藏字只加分', '退出挑战将返回原来的普通关卡']
+    ['剩余 ' + Math.ceil(game.left / 1000) + ' 秒', quota ? '藏字目标 ' + Math.min(parts.hiddenCount, quota) + '/' + quota : '拼错扣一颗心，藏字只加分', '退出挑战将返回原来的普通关卡']
   lines.forEach((s, i) => v.text(s, 0, 273 + spread * 4 + i * 39, won && i < 2 ? 26 : 18, i === 2 ? red : ink, won && i < 2 ? 'brush' : 'serif'))
   if (game.pendingAd) return
   if (video) v.button('reward', '看完广告续玩', 'video', canRevive ? -78 : 0, 388, canRevive ? 191 : 288, 52, true, 18)
@@ -3519,8 +3567,8 @@ function partsPanel(v, game) {
     '顺序不限，部件可以反复使用。',
     '每补一个字得 100 分，叠字一起填。',
     '解锁部件或拼出藏字得 50 分。',
-    '试错不扣分，重复拼字不加分。',
-    '补全诗句、不用提示、发现藏字，',
+    '有藏字目标时，拼出不同的藏字。',
+    '完成目标、不用提示、多找一藏字，',
     '每达成一个目标就能获得一星。'
   ]
   notes.forEach((text, i) => v.text(text, 0, 236 + i * 30, 18, i >= 5 ? red : ink))
@@ -3549,10 +3597,10 @@ module.exports = [
   '讠己鱼卢山石阝余', '免聚目民艹早去卩', '亠则丽鸟扌召雨肖', '纟录尸古厷隹竹寺', '酉争虫单冫令竹由', '巾央冈刂亡心马大', // 79–84
   '因心歹戋穴规扌弗', '大里方攵艹采其月', '马聚纟尧衤由艹朱', '冫水石见弓长山夆', '扌览纟各日军白巾', '子小石卒厶口丽鸟扌召雨肖', // 85–90
   '扌巴纟彖哥欠土曾', '钅竟彳主扌奂牜勿', '纟戋子瓜谷欠犭尤', '女子艹洛忄吾竹毛', '纟奇扌合艹办番羽', '纟酉身弓足宗艹卩', // 91–96
-  '亻十山隹犭袁彦页束负艹化', '心讠尸云冫京髟宾', '田日耒云艹夫钅垂', '火干讠司冫争雨彐', '口肃讠式竹干路鸟', '秋五冖车衤果钅助', // 97–102
-  '阝因矢豆竹毛采彡', '艮衣广户足沓钅帛', '大秋火暴日月扌甫', '马区兹心冫水山令', '吾少公羽亻乍门达', '讠仑忄亡舌甘耒云', // 103–108
-  '辶贵虫义纟勺日乍讠己冫争', '竹寺纟只路鸟牜攵', '因门亠田立日扌末马奇冖车', '心支宀示扌巴囗玉', '秋聚讠午辶元亻崔', '秋忄火丁钅中艹方', // 109–114
-  '因大彳正鱼厥云鬼', '因子讠兑田心昭灬', '大每艹化忄去衤皮', '此糸音心钅艮又土', '忄聚山夹竹寺米分', '纟非牙鸟景彡钅中', // 115–120
+  '亻十山隹犭袁彦页束负艹化', '心讠尸云冫京髟宾', '田日耒云艹夫钅垂', '火干讠司冫争雨彐', '口肃讠式竹干路鸟中日央足各', '秋五冖车衤果钅助比扌末宀豕', // 97–102
+  '阝因矢豆竹毛采彡相讠吴鱼卢', '艮衣广户足沓钅帛卖占戈彳回', '大秋火暴日月扌甫广彦页犭尤', '马区兹心冫水山令口氵间穴规', '吾少公羽亻乍门达扌衤皮月昔', '讠仑忄亡舌甘耒云阝饣我竹寺', // 103–108
+  '辶贵虫义纟勺日乍讠己冫争四去卩亠田', '竹寺纟只路鸟牜攵土虫累谷欠', '因门亠田立日扌末马奇冖车显身弓讠牙', '心支宀示扌巴囗玉央舌辛丬士', '秋聚讠午辶元亻崔大立日弓单', '秋忄火丁钅中艹方奇彳圣分贝', // 109–114
+  '因大彳正鱼厥云鬼朝艹朱麻石', '因子讠兑田心昭灬歹艹办扌召', '大每艹化忄去衤皮亡冫夌甲鸟', '此糸音心钅艮又土中禾希女马', '忄聚山夹竹寺米分音宀豕虫工', '纟非牙鸟景彡钅中斤衤旦艹耦', // 115–120
   '水讠隹宀兵肖刂亡心雨相米分', '京酉禾丁页纟吉囗元钅勺足沓', '夂亻以贝刂弓单我鸟火丁钅中', '丁忄白禾子讠音果页鱼厥云鬼', '宾亻言鱼卢山石丨日米女禾多', '早去卩巾凡饣欠虫廷月旦衤皮', // 121–126
   '交扌召氏日讠卖艹台尸至钅勾', '胡土曾足各辶舌尸古纟氏厷隹', '鸟冫令氵少竹由亻匕扌非景彡', '申辶孙冈刂亡心余斗天虫且力', '生穴规扌丁纟色厂力彳回艹约', '同其月纟责艹容林火又力贝刂弓单我鸟', // 127–132
   '登衤由丬女纟逢冫令火丁忄赖又鸟彳正', '月石见弓长禾隹纟工鱼卢米女', '刂日军辶大白巾衤旦宀奇犭虫', '从亻山工凡讠平丽鸟扌召雨肖', '乎车斤纟彖哥欠足各大可厷隹', '古牜勿冫夌彐寸山夕虫单竹由', // 133–138

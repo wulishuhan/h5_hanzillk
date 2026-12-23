@@ -70,6 +70,29 @@ test('切后台和手动暂停冻结倒计时，超时只可用一次券', t => 
   assert.equal(g.goals.tickets, 1)
 })
 
+test('第十关缺藏字时续玩保留进度，额外提示仅一次，找齐才结算', t => {
+  const { g, advance, match } = run(t, 9)
+  const level = g.parts.poem
+  for (const ch of [...level.unlocks, ...level.targets, level.bonus[0]]) match(ch)
+  assert.equal(g.parts.bonusLeft, 1)
+  g.action('sprintHint')
+  assert.ok(!g.hint)
+  g.goals.grant(1)
+  advance(60000)
+  assert.equal(g.dialog, 'sprintLost')
+  g.action('revive')
+  assert.equal(g.left, 15000)
+  assert.equal(g.parts.remaining, 1)
+  g.action('sprintHint')
+  assert.equal(g.sprint.hintAvailable, false)
+  g.pairParts(...g.hint)
+  advance(900)
+  assert.equal(g.dialog, 'sprintWon')
+  g.action('nextSprint')
+  assert.equal(g.parts.index, 10)
+  assert.ok(!g.sprint.hintAvailable)
+})
+
 test('普通局中途进挑战，最后一毫秒通关、连闯、退出保留普通进度和独立纪录', t => {
   const { g, platform, advance, match } = run(t)
   g.action('pause')
@@ -99,6 +122,10 @@ test('限时拼字所有关卡可解，锁定部件不扣心，末关不会越�
     assert.equal(g.parts.index, i)
     if (level.unlocks.length) g.pairParts(g.parts.cells.indexOf(level.unlocks[0]), 0)
     for (const ch of [...level.unlocks, ...level.targets]) match(ch)
+    if (level.quota) {
+      assert.equal(g.complete, false)
+      for (const word of level.bonus.slice(0, level.quota)) match(word)
+    }
     advance(900)
     assert.equal(g.dialog, 'sprintWon')
     assert.equal(g.sprint.hearts, 3)

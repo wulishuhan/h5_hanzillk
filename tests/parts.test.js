@@ -14,6 +14,62 @@ function path(board, ch) {
   return [board.cells.indexOf(a), board.cells.lastIndexOf(b)]
 }
 
+test('每十关冲刺，挑战关目标高于相邻关，后段每组平均难度逐步提高', () => {
+  const goals = lessons.map((level, i) => {
+    const b = new PartsBoard(i)
+    assert.equal(level.challenge, (i + 1) % 10 === 0)
+    assert.ok(level.quota >= 0 && level.quota < level.bonus.length)
+    assert.equal(b.remaining, level.targets.length + level.unlocks.length + level.quota)
+    return b.remaining
+  })
+  for (let i = 9; i < goals.length; i += 10) {
+    assert.ok(goals[i] > Math.max(...goals.slice(i - 9, i)), '第' + (i + 1) + '关')
+    if (i + 1 < goals.length) assert.ok(goals[i + 1] < goals[i])
+  }
+  let previous = 0
+  for (const [a,b] of [[0,5],[5,15],[15,30],[30,60],[60,100],[100,160],[160,240]]) {
+    const avg = goals.slice(a,b).reduce((sum,n) => sum + n, 0) / (b-a)
+    assert.ok(avg > previous)
+    previous = avg
+  }
+})
+
+test('第十关先补诗再收集，重复字不计数，读取存档能继续提示藏字', () => {
+  const store = memory()
+  const g = new Game(store)
+  g.enterParts(9)
+  const b = g.parts
+  for (const ch of [...b.poem.unlocks, ...b.poem.targets]) g.pairParts(...path(b,ch))
+  assert.ok(b.poemDone && !g.complete)
+  assert.equal(b.bonusLeft, 2)
+  const pair = path(b, b.poem.bonus[0])
+  g.pairParts(...pair)
+  g.pairParts(...pair)
+  assert.equal(b.bonusLeft, 1)
+  const restored = new Game(store)
+  assert.equal(restored.partsCompleted(9), false)
+  restored.action('hint')
+  restored.pairParts(...restored.hint)
+  restored.tick(Date.now() + 900)
+  assert.equal(restored.dialog, 'partsWin')
+  assert.equal(restored.parts.best, 1)
+  assert.equal(restored.partsCompleted(9), true)
+  const replay = new PartsBoard(9, restored.parts.save(), true)
+  assert.equal(replay.archive.length, 2)
+  assert.equal(replay.bonusLeft, 2)
+  assert.equal(replay.best, 1)
+})
+
+test('旧完赛记录不被取消，旧二十格棋盘原序扩为二十五格', () => {
+  const level = lessons[109]
+  const cells = level.pieces.slice(0,20).reverse()
+  const board = new PartsBoard(109, { cells, found: [...level.unlocks,...level.targets], best: 2 })
+  assert.deepEqual(board.cells.slice(0,20), cells)
+  assert.equal(board.cells.length, 25)
+  assert.ok(new PartsBoard(109, board.save()).done)
+  assert.ok(new PartsBoard(109, board.save(), true).quota > 0)
+})
+
 test('旧盘追加新牌，保留原顺序、收集进度和星数，升级后不会重复补牌', () => {
   const tiles = require('../js/partTiles')
   assert.equal(tiles.length, lessons.length)
@@ -83,7 +139,7 @@ test('240 关正反顺序均能拼完每个入诗字、解锁部件和藏字，�
   assert.ok(lessons.slice(120).filter(s => s.unlocks.length).length >= 60)
   assert.equal(new Set(lessons.map(s => s.lines.join('/'))).size, lessons.length)
   for (const [i, level] of lessons.entries()) {
-    assert.equal(level.pieces.length, i < 9 ? 12 : i < 50 ? 16 : i < 120 ? 20 : 25)
+    assert.equal(level.pieces.length, i < 9 ? 12 : i < 50 ? 16 : i < 100 ? 20 : 25)
     assert.equal(level.pieces.length, level.cols * level.rows)
     assert.ok(level.targets.every(ch => level.lines.join('').includes(ch)))
     assert.ok(level.bonus.length)

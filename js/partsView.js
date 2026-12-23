@@ -20,7 +20,8 @@ function scroll(v, board, merging, number, game) {
   const { lines, source, targets, blanks, bonus } = board.poem
   const top = 78 + extra * 0.1
   const y = 171 + extra * 0.25
-  const title = game.tutorial ? '清明  ·  杜牧' : '第' + number + '关  ·  ' + source.author
+  const title = game.tutorial ? '清明  ·  杜牧' : '第' + number + '关  ·  ' +
+    (board.poem.challenge ? '挑战关' : source.author)
   if (!game.sprint) {
     if (game.tutorial) {
       line(c, [-72,26,72,26], '#ba995d', 2)
@@ -75,8 +76,10 @@ function scroll(v, board, merging, number, game) {
     diamond(c, x, cy, 7, gold)
     diamond(c, x, cy, 5.5, i < board.filled ? jade : '#fffae6')
   }
-  const status = game.sprint ? board.score + ' 分' : '藏字 ' + board.hiddenCount + '/' + bonus.length
-  v.text(status, 205, cy, 19, ink, 'serif', 'right')
+  const status = board.quota && !board.done
+    ? '找藏字 ' + Math.min(board.quota, board.hiddenCount) + '/' + board.quota
+    : game.sprint ? board.score + ' 分' : '藏字 ' + board.hiddenCount + '/' + bonus.length
+  v.text(status, 205, cy, 19, board.bonusLeft ? red : ink, 'serif', 'right')
   if (!game.sprint) v.region('album', 167, cy, 136, 42)
   return destination || [164, cy]
 }
@@ -174,8 +177,12 @@ function controls(v, game, drag) {
     }
   } else if (game.notice) {
     v.text(game.notice.text, 0, y, 21, game.fx && game.fx.type === 'wrong' ? red : jade)
+  } else if (board.poemDone && board.bonusLeft) {
+    v.text('诗句已补全，再找 ' + board.bonusLeft + ' 个不同的藏字', 0, y, 20, red)
   } else if (board.locked.length) {
     v.text('先拼出“' + board.locked.join('”和“') + '”，解锁新部件', 0, y, 21, red)
+  } else if (board.bonusLeft && !board.count) {
+    v.text('补全诗句，拼出任意 ' + board.quota + ' 个藏字', 0, y, 20, jade)
   } else {
     const message = complete ? '本关字册已集齐' : board.done ? '还能找藏字' :
       board.count ? '部件可以重复使用' : '拖动或点选两块拼字'
@@ -184,7 +191,10 @@ function controls(v, game, drag) {
     else v.text(message, 0, y, 20, ink)
   }
   if (game.sprint) {
-    v.button('shuffle', '重排', 'shuffle', 0, actionsY, 196, 54, true)
+    if (game.sprint.hintAvailable) {
+      v.button('shuffle', '重排', 'shuffle', -102, actionsY, 174, 54)
+      v.button('sprintHint', '提示 1 次', 'hint', 102, actionsY, 174, 54, true)
+    } else v.button('shuffle', '重排', 'shuffle', 0, actionsY, 196, 54, true)
     return
   }
   v.button(board.done ? 'partsWin' : 'shuffle', board.done ? '成绩' : '重排',
@@ -266,13 +276,14 @@ function drawParts(v, game, now, drag, number) {
 function album(v, game) {
   const b = game.parts
   const start = game.page * BOOK_PAGE
-  v.text('入诗 ' + b.count + '/' + b.poem.targets.length + '     藏字 ' + b.hiddenCount + '/' + b.poem.bonus.length,
+  const collected = new Set([...b.archive, ...b.found.filter(ch => b.poem.bonus.includes(ch))]).size
+  v.text('入诗 ' + b.count + '/' + b.poem.targets.length + '     藏字 ' + collected + '/' + b.poem.bonus.length,
     0, 100, 18, jade)
   b.words.slice(start, start + BOOK_PAGE).forEach((ch, i) => {
     const [a, second] = recipes.get(ch)
     const x = i % 2 ? 89 : -89
     const y = 151 + Math.floor(i / 2) * 71
-    const found = b.found.includes(ch)
+    const found = b.found.includes(ch) || b.archive.includes(ch)
     const bonus = b.poem.bonus.includes(ch)
     const color = bonus ? '#9d611b' : jade
     box(v.c, x - 84, y - 31, 168, 62, 10, '#fffaed', '#dfbf88')
@@ -299,14 +310,14 @@ function victory(v, board) {
   v.sourceLabel(source, 166)
   lines.forEach((str, i) => v.text(str, 0, 219 + i * 46, 35, ink, 'brush'))
   v.text(board.score + ' 分    ·    藏字 ' + board.hiddenCount + ' / ' + bonus.length, 0, 320, 20, jade)
-  const awards = [['补全诗句', true], ['不用提示', !board.helped], ['发现藏字', board.hiddenCount > 0]]
+  const awards = [['完成目标', true], ['不用提示', !board.helped], ['多找一字', board.extraStar]]
   awards.forEach(([label, earned], i) => {
     const x = (i - 1) * 116
     star(v.c, x - 35, 369, 11, earned)
     v.text(label, x + 13, 369, 17, earned ? '#844522' : '#806e59')
   })
   const more = board.hiddenCount < bonus.length
-  const note = !board.hiddenCount ? '再拼出一个藏字，就能多拿一星' :
+  const note = !board.extraStar ? '再拼出一个藏字，就能多拿一星' :
     more ? '诗句已补全，还能发现更多藏字' : '本关字册已全部集齐'
   v.text(note, 0, 420, 17, red)
   v.button(more ? 'close' : 'album', more ? '继续找字' : '查看字册', null, -88, 483, 154, 50, false, 19)
@@ -333,9 +344,9 @@ function levels(v, game) {
     if (row && row.best) {
       for (let s = 0; s < 3; s++) star(v.c, 23 + s * 21, y, 10, s < row.best)
     }
-    const label = row ? row.found.length + '/' + (stage.targets.length + stage.bonus.length + stage.unlocks.length) + ' 字' :
-      stage.unlocks.length ? '连环拼字' : stage.targets.length + ' 字待拼'
-    v.text(label, 159, y, 16, active ? color : '#745c3e', 'serif', 'right')
+    const label = stage.challenge ? '挑战关' : row ? row.found.length + '/' + (stage.targets.length + stage.bonus.length + stage.unlocks.length) + ' 字' :
+      stage.quota ? stage.quota + ' 个藏字' : stage.unlocks.length ? '连环拼字' : stage.targets.length + ' 字待拼'
+    v.text(label, 159, y, 16, active ? color : stage.challenge ? red : '#745c3e', 'serif', 'right')
   })
   v.levelPager(game.page, Math.ceil(lessons.length / PAGE))
 }
@@ -380,19 +391,23 @@ function sprintPanel(v, game) {
   v.sourceLabel(lessons[index].source, 110 + spread)
   if (lost) collection(v, parts.poem.targets.map(ch => parts.found.includes(ch) ? ch : null), 0, 164 + spread * 2, 300)
   else hearts(v.c, 0, 164, intro ? SPRINT.hearts : sprint.hearts)
-  const heading = intro ? SPRINT.duration / 1000 + ' 秒补全诗句' : won ? '用时 ' + time(game.elapsed) :
-    lost && parts.count ? '还差 ' + (parts.poem.targets.length - parts.count) + ' 个字' :
+  const heading = intro ? SPRINT.duration / 1000 + ' 秒完成目标' : won ? '用时 ' + time(game.elapsed) :
+    parts.poemDone && parts.bonusLeft ? '还差 ' + parts.bonusLeft + ' 个藏字' :
+    lost && parts.found.length ? '还差 ' + parts.remaining + ' 个字' :
       '已拼 ' + parts.count + ' / ' + parts.poem.targets.length + ' 字'
   v.text(heading, 0, 220 + spread * 3, 32, jade, 'brush')
   const benefit = lost && (canRevive || video)
-    ? '保留进度，加 ' + SPRINT.revive / 1000 + ' 秒' + (sprint.hearts < SPRINT.hearts ? '和一颗心' : '')
+    ? (parts.poem.challenge ? '加 ' : '保留进度，加 ') + SPRINT.revive / 1000 + ' 秒' +
+      (sprint.hearts < SPRINT.hearts ? '和一颗心' : '') + (parts.poem.challenge ? '，提示 1 次' : '')
     : '可免费重试，或去每日任务领券'
-  const lines = intro ? ['拼错扣一颗心，重复拼字不扣心', '没有提示，藏字只加分不加时', '每局最多续玩一次，普通进度保留'] :
+  const quota = intro ? lessons[index].quota : parts.quota
+  const task = quota ? '补全诗句，拼出任意 ' + quota + ' 个藏字' : '没有提示，藏字只加分不加时'
+  const lines = intro ? ['拼错扣一颗心，重复拼字不扣心', task, '每局最多续玩一次，普通进度保留'] :
     won ? [...parts.poem.lines, game.record ? '刷新本关最快纪录' : '本关最快 ' + time(best)] :
     lost ? ['剩余 ' + Math.ceil(game.left / 1000) + ' 秒    ·    藏字 ' + parts.hiddenCount,
       game.notice ? game.notice.text : sprint.revived ? '本局已续玩，可免费重试' :
       game.pendingAd ? '等待播放结果' : benefit] :
-    ['剩余 ' + Math.ceil(game.left / 1000) + ' 秒', '拼错扣一颗心，藏字只加分', '退出挑战将返回原来的普通关卡']
+    ['剩余 ' + Math.ceil(game.left / 1000) + ' 秒', quota ? '藏字目标 ' + Math.min(parts.hiddenCount, quota) + '/' + quota : '拼错扣一颗心，藏字只加分', '退出挑战将返回原来的普通关卡']
   lines.forEach((s, i) => v.text(s, 0, 273 + spread * 4 + i * 39, won && i < 2 ? 26 : 18, i === 2 ? red : ink, won && i < 2 ? 'brush' : 'serif'))
   if (game.pendingAd) return
   if (video) v.button('reward', '看完广告续玩', 'video', canRevive ? -78 : 0, 388, canRevive ? 191 : 288, 52, true, 18)
@@ -418,8 +433,8 @@ function partsPanel(v, game) {
     '顺序不限，部件可以反复使用。',
     '每补一个字得 100 分，叠字一起填。',
     '解锁部件或拼出藏字得 50 分。',
-    '试错不扣分，重复拼字不加分。',
-    '补全诗句、不用提示、发现藏字，',
+    '有藏字目标时，拼出不同的藏字。',
+    '完成目标、不用提示、多找一藏字，',
     '每达成一个目标就能获得一星。'
   ]
   notes.forEach((text, i) => v.text(text, 0, 236 + i * 30, 18, i >= 5 ? red : ink))
