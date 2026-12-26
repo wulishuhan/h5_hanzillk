@@ -8,7 +8,7 @@ const { bundleGame } = require('../tools/publisher')
 
 const config = {
   appid: 'wx0123456789abcdef', rewardedVideoId: 'adunit-exampleVideo',
-  interstitialId: 'adunit-examplePopup', metricsEventId: 'example_event'
+  customAdId: 'adunit-exampleBanner', interstitialId: 'adunit-examplePopup', metricsEventId: 'example_event'
 }
 
 test('发布助手拒绝无效 AppID、混用广告单元、错误字段和事件名注入', () => {
@@ -18,6 +18,9 @@ test('发布助手拒绝无效 AppID、混用广告单元、错误字段和事�
   assert.ok(validate({ ...config, interstitialId: config.rewardedVideoId }).interstitialId)
   assert.ok(validate({ ...config, rewardedVideoId: 'wrong' }).rewardedVideoId)
   assert.ok(validate({ ...config, metricsEventId: "';throw Error()" }).metricsEventId)
+  for (const customAdId of [config.rewardedVideoId, config.interstitialId, 'wrong']) {
+    assert.ok(validate({ ...config, customAdId }).customAdId)
+  }
   assert.throws(() => projectZip({}, {}))
 })
 
@@ -55,10 +58,10 @@ test('发布助手可生成独立项目，再导出体验包时清空所有 ID�
     const project = JSON.parse(files.get('project.config.json'))
     const ads = JSON.parse(files.get('js/adConfig.js').toString().replace(/^module.exports = /, ''))
     assert.equal(project.appid, settings ? config.appid : '')
-    for (const key of ['rewardedVideoId', 'interstitialId', 'metricsEventId']) {
+    for (const key of ['rewardedVideoId', 'interstitialId', 'customAdId', 'metricsEventId']) {
       assert.equal(ads[key], settings ? config[key] : '')
     }
-    for (const name of ['game.js', 'game.json', 'js/quizView.js', 'js/wechat.js', 'assets/brush.ttf']) {
+    for (const name of ['game.js', 'game.json', 'js/banner.js', 'js/quizView.js', 'js/wechat.js', 'assets/brush.ttf']) {
       assert.ok(files.has(name))
     }
     for (const [key, bytes] of files) {

@@ -1,6 +1,7 @@
 const { Game } = require('./game')
 const { View } = require('./view')
 const { cellAt } = require('./layout')
+const BANNER_INTERVAL = 5
 
 // 微信触摸和浏览器指针事件共用同一套手势、计时和绘制逻辑。
 function start(platform) {
@@ -10,16 +11,46 @@ function start(platform) {
   let gesture = null
   let timer = null
   let opened = null
+  let reserved = 0
+  let resultBanner = false
 
   function render() {
     clearTimeout(timer)
-    if (game.hidden) return
+    if (game.hidden) {
+      resultBanner = false
+      reserved = 0
+      if (platform.banner) platform.banner.update(false, platform.screen)
+      return
+    }
     const now = Date.now()
+    const before = game.dialog
     game.tick(now)
+    // 离开入口后取消等待中的重试。限时局和答题结算前仍可预加载。
+    if (platform.ads && platform.ads.leaveRewardScene && !game.pendingAd && !game.rewardEligible &&
+        !(game.sprint && !game.sprint.revived && !game.complete) &&
+        !(game.dialog === 'quiz' && game.quiz.done && game.wardrobe.canBonus(game.quiz.day))) {
+      platform.ads.leaveRewardScene()
+    }
     if (gesture && !gesture.button && (game.dialog === 'sprintLost' || game.dialog === 'results')) gesture = null
-    view.paint(game, now, gesture && gesture.button, gesture && gesture.part != null ? gesture : null)
+    // 只在通关动画结束、自动打开成绩页时触发。手动查看成绩不再请求。
+    const won = ['win', 'partsWin', 'sprintWon'].includes(game.dialog)
+    if (!won || game.pendingAd || game.home) resultBanner = false
+    else if (!before) {
+      const level = (game.parts ? game.parts.index : game.data.level) + 1
+      resultBanner = level % BANNER_INTERVAL === 0
+    }
+    const eligible = ((game.home && !game.dialog) || resultBanner) &&
+      !game.pendingAd && !(platform.ads && platform.ads.busy)
+    // 按下按钮时推迟首次展示，避免加载完成改变当前点击目标。
+    if (platform.banner && (!eligible || !gesture || reserved)) {
+      const space = platform.banner.update(eligible, platform.screen)
+      reserved = eligible && gesture ? Math.max(space, reserved) : space
+    }
+    view.paint(game, now, gesture && gesture.button, gesture && gesture.part != null ? gesture : null, reserved)
     game.track('visible', view.buttons.some(b => b.id === 'reward') ? game.dialog : null)
     let delay = game.started === null ? Infinity : 1000 - game.elapsed % 1000 + 10
+    const retryIn = game.reviveRetryIn
+    if (Number.isFinite(retryIn) && retryIn > 0) delay = Math.min(delay, retryIn + 1)
     if (game.notice) delay = Math.min(delay, game.notice.until - now + 1)
     if ((game.trial || game.sprint) && game.started !== null) delay = Math.min(delay, 200, game.left)
     if (game.fx) delay = 25
@@ -39,7 +70,7 @@ function start(platform) {
     const button = view.buttonAt(x, y)
     // 弹窗与下层按钮在个别屏幕上有重叠，同一点的连击不能触发视频或开局。
     if (opened && opened.dialog === game.dialog && Date.now() < opened.until &&
-        (game.dialog === 'daily' || game.dialog === 'medals' || game.dialog === 'more' ||
+        (game.dialog === 'daily' || game.dialog === 'medals' || game.dialog === 'more' || game.dialog === 'partsLost' ||
           ['reward', 'start', 'startSprint', 'revive', 'toggleTicket', 'shareQuiz', 'quizReplay', 'skins'].includes(button)) &&
         Math.hypot(x - opened.x, y - opened.y) < 24) return
     const cell = button || game.dialog || game.home ? -1 : cellAt(view.d.grid, x, y, false)
@@ -91,13 +122,14 @@ function start(platform) {
         const dialog = game.dialog
         const result = game.quiz.finished
         game.action(current.button)
-        if (game.dialog !== dialog || result !== game.quiz.finished) {
+        if (game.dialog !== dialog || result !== game.quiz.finished || current.button === 'retryVideo') {
           opened = { dialog: game.dialog, x, y, until: Date.now() + 400 }
         }
       }
     } else if (current.part != null) {
       const target = cellAt(view.d.grid, x, y, false)
       if (!current.moved || current.part !== target) game.pairParts(current.part, target)
+      if (game.dialog === 'partsLost') opened = { dialog: game.dialog, x, y, until: Date.now() + 400 }
     } else {
       move(x, y)
       if (current.resume && !current.moved) game.picked.pop()
@@ -113,12 +145,14 @@ function start(platform) {
     render()
   }
 
-  function visibility(hidden) {
+  function visibility(hidden, quiz = false) {
     game.setHidden(hidden)
+    if (!hidden && quiz && game.home && !game.dialog && !game.pendingAd) game.openQuiz()
     cancel()
   }
 
   game.redraw = render
+  if (platform.launchQuiz && game.home) game.openQuiz()
   render()
   function openParts() {
     if ((game.home || !game.parts) && !game.dialog) {

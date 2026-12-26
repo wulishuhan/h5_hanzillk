@@ -180,9 +180,9 @@ test('逐字点击、滑动回退、错误复位、提示、跨关存档和结�
   assert.equal(next.data.sound, false)
   next.action('level:0')
   assert.deepEqual(next.puzzle.routes, routes)
-  while (!next.complete) {
-    next.action('hint')
-    next.hint.forEach(v => next.select(v, true))
+  assert.equal(next.hintsLeft, 0)
+  for (const i of next.puzzle.remaining) {
+    next.puzzle.routes[i].forEach(v => next.select(v, true))
     next.submit()
   }
   next.tick(Date.now() + 600)

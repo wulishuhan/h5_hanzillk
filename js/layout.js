@@ -4,7 +4,7 @@ function layout(screen, poem) {
   const narrow = w < h * 1.34
   const nav = Math.min(w / 392, h / 590, narrow ? 1.05 : 1.25)
   const margin = Math.min(w * 0.038, 48)
-  const navY = top + (narrow ? 32 : 42) * nav
+  const navY = top + (narrow ? 51 : 46) * nav
   const cap = narrow ? navY + 32 * nav : top + h * 0.024
   const free = h - cap - bottom - h * 0.035
   const stepX = (poem.parts ? 432 : 450) / poem.cols
@@ -41,8 +41,9 @@ function cellAt(grid, x, y, drag) {
 }
 
 // 首页的标题、题签与按钮围绕同一条中线排版，为微信胶囊和手势区留白。
-function homeLayout(screen) {
-  const { width: w, height: h, top = 0, bottom = 0 } = screen
+function homeLayout(screen, reserved = 0) {
+  const { width: w, height: h, top = 0 } = screen
+  const bottom = (screen.bottom || 0) + reserved
   const available = h - top - bottom
   const scale = Math.min(w * 0.94 / 480, available / 844, 1.48)
   const extra = Math.min(222, available / scale - 844)

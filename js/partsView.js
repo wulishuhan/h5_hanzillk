@@ -70,11 +70,16 @@ function scroll(v, board, merging, number, game) {
     return destination
   }
   v.text('填空 ' + board.filled + '/' + blanks.length, -205, cy, 19, jade, 'serif', 'left')
-  const gap = Math.min(35, 148 / blanks.length)
-  for (let i = 0; i < blanks.length; i++) {
-    const x = (i - (blanks.length - 1) / 2) * gap
-    diamond(c, x, cy, 7, gold)
-    diamond(c, x, cy, 5.5, i < board.filled ? jade : '#fffae6')
+  if (!game.sprint && !board.done) {
+    if (board.mistake) box(c, -60, cy - 17, 120, 34, 17, '#fff0dc', red, 1.5)
+    hearts(c, 0, cy, board.hearts)
+  } else {
+    const gap = Math.min(35, 148 / blanks.length)
+    for (let i = 0; i < blanks.length; i++) {
+      const x = (i - (blanks.length - 1) / 2) * gap
+      diamond(c, x, cy, 7, gold)
+      diamond(c, x, cy, 5.5, i < board.filled ? jade : '#fffae6')
+    }
   }
   const status = board.quota && !board.done
     ? '找藏字 ' + Math.min(board.quota, board.hiddenCount) + '/' + board.quota
@@ -150,7 +155,7 @@ function controls(v, game, drag) {
     const first = board.cells[selected]
     let message = ['也可以依次点两块金色字牌', '拼出的“清”已经填进诗句了', '同一个字，只要拼一次',
       game.tutorial === 'sprintHome' ? '挑战有 3 颗心，拼错扣一颗' :
-        game.tutorial === 'normalHome' ? '普通模式不限时，拼错不扣心' : '练习完成，回首页选择模式'][board.count]
+        game.tutorial === 'normalHome' ? '普通模式有 3 颗心，连错两次扣一颗' : '练习完成，回首页选择模式'][board.count]
     if (game.notice) message = game.notice.text
     else if (pair && pair.includes(first)) {
       const ready = drag && drag.target !== selected && pair.includes(board.cells[drag.target])
@@ -200,8 +205,8 @@ function controls(v, game, drag) {
   v.button(board.done ? 'partsWin' : 'shuffle', board.done ? '成绩' : '重排',
     board.done ? 'scroll' : 'shuffle', -162, actionsY, 136, 54)
   const last = board.index === lessons.length - 1
-  v.button(board.done ? 'next' : 'hint', board.done ? last ? '选关' : '下一关' : '提示',
-    board.done ? null : 'hint', 0, actionsY, 146, 56, true)
+  if (board.done) v.button('next', last ? '选关' : '下一关', null, 0, actionsY, 146, 56, true)
+  else v.hintButton(game, actionsY)
   v.button('album', '字册', 'book', 162, actionsY, 136, 54)
 }
 
@@ -221,7 +226,6 @@ function drawParts(v, game, now, drag, number) {
   const center = i => [(i % cols + 0.5 - cols / 2) * stepX, boardY + 15 + (Math.floor(i / cols) + 0.5) * stepY]
   const tileScale = Math.min(1, stepX / 104, stepY / 100)
   const guidedPair = game.tutorial && !board.done ? recipes.get(board.poem.targets[board.count]) : null
-  const first = !game.tutorial && !game.sprint && !board.index && !board.found.length && !hint && !game.picked.length
   board.cells.forEach((ch, i) => {
     const [x, y] = center(i)
     c.save()
@@ -229,7 +233,7 @@ function drawParts(v, game, now, drag, number) {
     c.scale(tileScale, tileScale)
     const selected = drag ? drag.part === i || drag.target === i : game.picked.includes(i)
     const wrong = fx && fx.type === 'wrong' && fx.path.includes(i)
-    const light = guidedPair ? guidedPair.includes(ch) : hint ? hint.includes(i) : first && (ch === '氵' || ch === '青')
+    const light = guidedPair ? guidedPair.includes(ch) : hint && hint.includes(i)
     if (guidedPair && !light) c.globalAlpha = 0.42
     if (wrong) c.translate(Math.sin(t * Math.PI * 5) * 5, 0)
     if (fx && fx.type === 'shuffle') c.scale(0.76 + t * 0.24, 0.76 + t * 0.24)
@@ -297,7 +301,7 @@ function album(v, game) {
   else v.text('同一块部件能反复使用', 0, 422, 16, '#835d32')
   if (b.done) {
     v.button('restart', '重玩本关', null, -88, 484, 154, 48, false, 19)
-    const more = b.hiddenCount < b.poem.bonus.length
+    const more = b.hiddenCount < b.poem.bonus.length && (game.hintsLeft > 0 || game.canEarnHints || game.hint)
     v.button(more ? 'hint' : 'close', more ? '提示藏字' : '返回', null, 88, 484, 154, 48, true, 19)
   } else v.button('close', '继续拼字', null, 0, 484, 190, 48, true, 19)
 }
@@ -421,8 +425,33 @@ function sprintPanel(v, game) {
   v.button(action, label, null, 88, 474, 158, 52, true, 18)
 }
 
+function partsLostPanel(v, game) {
+  const { parts, notice, pendingAd, platform } = game
+  v.sourceLabel(parts.poem.source, 115)
+  hearts(v.c, 0, 171, 0)
+  v.text('第 ' + (parts.index + 1) + ' 关 · 已填 ' + parts.filled + '/' + parts.poem.blanks.length + ' 格', 0, 225, 26, jade)
+  v.text('连错两次扣一颗心，新字中断连错', 0, 271, 18, ink)
+  if (pendingAd) {
+    v.text('等待播放结果', 0, 384, 21, jade)
+    return
+  }
+  if (notice) v.text(notice.text, 0, 318, 18, red)
+  if (game.rewardAvailable) {
+    if (!notice) v.text('复活后保留本关进度', 0, 318, 18, jade)
+    v.button('reward', '看完广告补回 1 颗心', 'video', 0, 383, 334, 54, true, 18)
+  } else if (game.reviveRetryIn === 0) {
+    v.button('retryVideo', '重新获取复活广告', null, 0, 383, 260, 54, false, 18)
+  } else {
+    const loading = platform.ads && platform.ads.rewardLoading
+    v.text(loading ? '正在获取复活广告' : '广告暂不可用，可选择其他关卡', 0, 383, 19, ink)
+  }
+  v.button('home', '返回首页', null, -88, 474, 158, 52, false, 18)
+  v.button('levels', '其他关卡', null, 88, 474, 158, 52, true, 18)
+}
+
 function partsPanel(v, game) {
   if (game.dialog.startsWith('sprint')) return sprintPanel(v, game)
+  if (game.dialog === 'partsLost') return partsLostPanel(v, game)
   if (game.dialog === 'album') return album(v, game)
   if (game.dialog === 'partsWin') return victory(v, game.parts)
   if (game.dialog === 'levels') return levels(v, game)
@@ -431,13 +460,15 @@ function partsPanel(v, game) {
   const notes = [
     '把两块拖到一起，或依次点选。',
     '顺序不限，部件可以反复使用。',
+    '初始 3 颗心，重玩不补心。',
+    '连错两次扣一颗，新字中断连错。',
     '每补一个字得 100 分，叠字一起填。',
     '解锁部件或拼出藏字得 50 分。',
     '有藏字目标时，拼出不同的藏字。',
     '完成目标、不用提示、多找一藏字，',
     '每达成一个目标就能获得一星。'
   ]
-  notes.forEach((text, i) => v.text(text, 0, 236 + i * 30, 18, i >= 5 ? red : ink))
+  notes.forEach((text, i) => v.text(text, 0, 218 + i * 26, 18, i === 2 || i === 3 ? red : ink))
   v.button('close', '知道了', null, 0, 481, 190, 50, true)
 }
 

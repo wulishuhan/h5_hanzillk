@@ -134,6 +134,10 @@ class PartsBoard {
     this.archive = bonus.filter(ch => (Array.isArray(saved.archive) && saved.archive.includes(ch)) ||
       (replay && this.quota && Array.isArray(saved.found) && saved.found.includes(ch)))
     this.helped = !replay && saved.helped === true
+    // 普通拼字独立保存体力。仅新关卡和没有生命记录的旧存档从满心开始。
+    this.hearts = Number.isInteger(saved.hearts) &&
+      saved.hearts >= 0 && saved.hearts <= 3 ? saved.hearts : 3
+    this.mistake = !this.done && this.hearts > 0 && saved.mistake === true
   }
 
   get count() { return this.poem.targets.filter(ch => this.found.includes(ch)).length }
@@ -151,7 +155,7 @@ class PartsBoard {
 
   save() {
     return { cells: this.cells.slice(), found: this.found.slice(), helped: this.helped, best: this.best,
-      quota: this.quota, archive: this.archive.slice() }
+      quota: this.quota, archive: this.archive.slice(), hearts: this.hearts, mistake: this.mistake }
   }
 
   shuffle() { this.cells = shuffled(this.cells, Math.random) }
@@ -177,14 +181,19 @@ class PartsBoard {
       .sort((a,b) => b.missing - a.missing)[0] || null
   }
 
-  hint(selected) {
+  previewHint(selected) {
     const pool = this.locked.length ? this.locked : this.poemDone ? this.poem.bonus : this.poem.targets
     const missing = pool.filter(ch => !this.found.includes(ch))
     if (!missing.length) return null
-    if (!this.done) this.helped = true
     const ch = missing.find(word => recipes.get(word).includes(this.cells[selected])) || missing[0]
     const [a, b] = recipes.get(ch)
     return { ch, path: [this.cells.indexOf(a), this.cells.lastIndexOf(b)] }
+  }
+
+  hint(selected) {
+    const result = this.previewHint(selected)
+    if (result && !this.done) this.helped = true
+    return result
   }
 
   combine(i, j) {

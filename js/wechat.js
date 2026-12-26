@@ -1,3 +1,4 @@
+const gameName = require('./brand')
 const { box, gradient, jade, red, gold, clouds, ink } = require('./art')
 
 // 微信公众平台 → 游戏圈 → 基础设置 → 游戏内打开，目标为本游戏的游戏圈首页。
@@ -49,8 +50,8 @@ function drawPoster(canvas, fonts, images, quiz) {
   }
   box(c, -215, 28, 430, 342, 17, 'rgba(255,249,228,0.90)', jade, 4)
   box(c, -208, 35, 416, 328, 13, null, gold)
-  clouds(c, 0, 73, 83, gold)
-  text('每日三题', 0, 73, 35, red)
+  clouds(c, 0, 73, 119, gold)
+  text(gameName + ' · 每日三题', 0, 73, 21, red)
   const q = quiz.questions[0]
   const source = q.poem.author + '《' + q.poem.title + '》'
   text(source, 0, 116, Math.min(19, 360 / source.length), '#795431', 'serif')
@@ -94,7 +95,7 @@ function features(wx, config, fonts, images) {
         } catch (e) { /* 旧设备不能导出画布时使用游戏自带背景 */ }
       }
       wx.shareAppMessage({
-        title: '每日三题 · ' + quiz.theme + '，你能补全这句诗吗？',
+        title: gameName + ' · 每日三题 · ' + quiz.theme + '，你能补全这句诗吗？',
         imageUrl: cover || 'assets/wide.jpg',
         query: 'from=poetry_quiz'
       })

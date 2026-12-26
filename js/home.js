@@ -1,3 +1,4 @@
+const gameName = require('./brand')
 const { SPRINT } = require('./game')
 const poems = require('./poems')
 const { lessons, recipes } = require('./parts')
@@ -51,7 +52,7 @@ function title(v) {
   v.mist(0, y, 588, 166, 0.81)
   flock(c, 94, y - 55, '#76563b')
   const offsets = [4, -6, 4, -3, 1]
-  Array.from('汉字连连看').forEach((ch, i) => {
+  Array.from(gameName).forEach((ch, i) => {
     const x = (i - 2) * 78 - 16
     const size = [93,97,82,83,94][i]
     c.save()

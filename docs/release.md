@@ -5,10 +5,11 @@
 | 目标 | 命令 | 结果 |
 | --- | --- | --- |
 | 本地开发 | `node tools/preflight.js` | 检查工程、资源、JS 依赖和单主包体积。允许 AppID 和广告位留空 |
-| 不接广告发布 | `node tools/preflight.js --release` | 增加小游戏 AppID 检查。两个广告位可留空 |
+| 不接广告发布 | `node tools/preflight.js --release` | 增加小游戏 AppID 检查。所有广告位可留空 |
 | 仅接激励视频 | `node tools/preflight.js --release --rewarded` | 另检查 `rewardedVideoId` |
 | 仅接插屏 | `node tools/preflight.js --release --interstitial` | 另检查 `interstitialId` |
-| 两种广告都接 | `node tools/preflight.js --release --rewarded --interstitial` | 两项分别检查，且 ID 应当不同 |
+| 激励视频和首页横幅 | `node tools/preflight.js --release --rewarded --custom` | 分别检查激励视频与原生模板 ID |
+| 激励视频和插屏 | `node tools/preflight.js --release --rewarded --interstitial` | 两项分别检查，且 ID 应当不同 |
 
 预检通过时退出码为 0，发现错误时为 1。AppID 和广告 ID 检查仅识别空值和常见格式错误，无法验证归属、开通状态、审核结果或实际填充情况。
 

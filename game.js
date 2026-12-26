@@ -1,5 +1,6 @@
 const start = require('./js/app')
 const { createAds } = require('./js/ads')
+const { createBanner } = require('./js/banner')
 const adConfig = require('./js/adConfig')
 const { features, fromQuiz } = require('./js/wechat')
 
@@ -16,6 +17,8 @@ function resize() {
   screen.ratio = Math.min(3, info.pixelRatio || 1)
   const safe = info.safeArea || {}
   screen.top = safe.top || 0
+  screen.left = Math.max(0, safe.left || 0)
+  screen.right = Math.max(0, screen.width - (safe.right || screen.width))
   screen.bottom = Math.max(0, screen.height - (safe.bottom || screen.height))
   if (wx.getMenuButtonBoundingClientRect) {
     const rect = wx.getMenuButtonBoundingClientRect()
@@ -47,11 +50,18 @@ function play(name) {
 }
 
 resize()
-// 在首帧之后才预加载。广告尚未就绪时，游戏照常启动。
-const ads = createAds(wx, adConfig, () => app.render())
+// 首页横幅与按需准备的激励视频独立管理。
+let app
+const redraw = () => { if (app) app.render() }
+const ads = createAds(wx, adConfig, redraw)
+const banner = createBanner(wx, adConfig, redraw)
 const fonts = { brush: loadFont('brush'), serif: loadFont('serif') }
-const app = start({
-  screen, canvas, images, play, ads, fonts,
+let launchQuiz = false
+try {
+  if (wx.getLaunchOptionsSync) launchQuiz = fromQuiz(wx.getLaunchOptionsSync())
+} catch (e) { /* 没有启动参数时进入首页 */ }
+app = start({
+  screen, canvas, images, play, ads, banner, fonts, launchQuiz,
   ...features(wx, adConfig, fonts, images),
   load() {
     try { return wx.getStorageSync(key) } catch (e) { return null }
@@ -75,10 +85,6 @@ function background() {
 }
 background()
 loadImage('modes', '.png')
-ads.prepare()
-try {
-  if (wx.getLaunchOptionsSync && fromQuiz(wx.getLaunchOptionsSync())) app.openQuiz()
-} catch (e) { /* 没有启动参数时进入首页 */ }
 
 let finger = null
 function listen(type, fn, end = false) {
@@ -112,10 +118,10 @@ wx.onHide(() => {
 })
 wx.onShow(options => {
   ads.visibility(false)
-  app.visibility(false)
-  if (fromQuiz(options)) app.openQuiz()
+  app.visibility(false, fromQuiz(options))
 })
 if (wx.onMemoryWarning) wx.onMemoryWarning(() => {
+  banner.trim()
   ads.trim()
   app.render()
 })

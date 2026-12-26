@@ -1,17 +1,18 @@
 // 浏览器和自动化测试共用同一套校验。只接受公开的项目配置字段。
 function validate(config) {
   const errors = {}
-  const { appid, rewardedVideoId, interstitialId, metricsEventId } = config
+  const { appid, rewardedVideoId, interstitialId, customAdId, metricsEventId } = config
   if (!/^wx[a-z0-9]{16}$/.test(appid) || /^wx(.)\1{15}$/.test(appid)) {
     errors.appid = '请输入以 wx 开头、共 18 位的小游戏 AppID'
   }
-  for (const field of ['rewardedVideoId', 'interstitialId']) {
+  for (const field of ['rewardedVideoId', 'interstitialId', 'customAdId']) {
     const id = config[field]
     if (id && (!/^adunit-[A-Za-z0-9]+$/.test(id) || /^adunit-(.)\1*$/.test(id))) {
       errors[field] = '请核对广告单元 ID，应以 adunit- 开头'
     }
   }
   if (rewardedVideoId && rewardedVideoId === interstitialId) errors.interstitialId = '两种广告请使用各自的广告单元 ID'
+  if (customAdId && [rewardedVideoId, interstitialId].includes(customAdId)) errors.customAdId = '原生模板广告需使用独立广告单元 ID'
   if (metricsEventId && !/^[A-Za-z][A-Za-z0-9_]*$/.test(metricsEventId)) {
     errors.metricsEventId = '请使用英文开头的字母、数字、下划线组合'
   }
@@ -32,8 +33,8 @@ function entry(name, text) {
 // 资源在构建时一次压缩，客户端只替换两份小配置并写入 ZIP 目录。
 function projectZip(bundle, config) {
   if (config && Object.keys(validate(config)).length) throw Error('配置未通过检查')
-  const { appid = '', rewardedVideoId = '', interstitialId = '', metricsEventId = '' } = config || {}
-  const ads = { rewardedVideoId, interstitialId, metricsEventId }
+  const { appid = '', rewardedVideoId = '', interstitialId = '', customAdId = '', metricsEventId = '' } = config || {}
+  const ads = { rewardedVideoId, interstitialId, customAdId, metricsEventId }
   const files = bundle.files.concat([
     entry('project.config.json', JSON.stringify({ ...bundle.project, appid }, null, 2) + '\n'),
     entry('js/adConfig.js', 'module.exports = ' + JSON.stringify(ads, null, 2) + '\n')

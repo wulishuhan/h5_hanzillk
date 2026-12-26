@@ -41,6 +41,7 @@ function createAds(wx, config = {}, render = () => {}) {
   let count = 0
   let nextPopup = Date.now() + MIN_INTERVAL
   let retryTimer = null
+  let rewardRequested = false
 
   function release(item) {
     if (!item || item.slot.current !== item) return
@@ -193,8 +194,25 @@ function createAds(wx, config = {}, render = () => {}) {
 
   return {
     get busy() { return !!active },
+    get rewardEnabled() {
+      return enabled && !disposed && !!reward.id && typeof wx[reward.create] === 'function'
+    },
+    get rewardLoading() { return !!reward.current && loading(reward.current) },
+    get rewardRetryIn() {
+      if (!this.rewardEnabled || hidden || active || reward.current || retryTimer !== null) return Infinity
+      return Math.max(0, (reward.retryAt || 0) - Date.now())
+    },
+    leaveRewardScene() {
+      rewardRequested = false
+      cancelRetry()
+      // 取消 5 秒后的手动补载，保留已经就绪的实例供其他入口使用。
+      if (reward.current && loading(reward.current)) release(reward.current)
+    },
     canReward: () => available(reward),
-    prepare() { prepareSlot(reward) },
+    prepare() {
+      rewardRequested = true
+      prepareSlot(reward)
+    },
     reward() {
       if (active) return Promise.resolve('busy')
       if (!available(reward)) return Promise.resolve('unavailable')
@@ -215,7 +233,7 @@ function createAds(wx, config = {}, render = () => {}) {
       hidden = value
       if (active) watch(active)
       if (hidden) trim()
-      else prepareSlot(reward)
+      else if (rewardRequested) prepareSlot(reward)
     },
     trim,
     destroy() {

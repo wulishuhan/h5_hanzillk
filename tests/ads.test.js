@@ -2,6 +2,9 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { createAds } = require('../js/ads')
 const { Game } = require('../js/game')
+const { View } = require('../js/view')
+const start = require('../js/app')
+const { homeLayout } = require('../js/layout')
 
 // 这些标识仅供本地模拟，不触达微信。
 const video = { rewardedVideoId: 'mock-video' }
@@ -49,6 +52,458 @@ async function settle(ads, count) {
   for (let i = 0; i < count; i++) assert.equal(await ads.settlement(), 'skipped')
 }
 
+function hintGame(t, config = video) {
+  const scope = setup(t, config)
+  let saved
+  const platform = { ads: scope.ads, play() {}, load: () => structuredClone(saved),
+    save: data => { saved = structuredClone(data) } }
+  return { ...scope, game: new Game(platform), restore: () => new Game(platform) }
+}
+
+test('无广告时拼字与经典从第一关起各关独立免费一次，重排、重玩和重启不重置', t => {
+  const { game, videos, restore } = hintGame(t, {})
+  for (const enter of ['enterParts', 'enter']) {
+    for (let i = 0; i < 6; i++) {
+      game[enter](i)
+      game.action('shuffle')
+      assert.equal(game.hintsLeft, 1)
+      game.action('hint')
+      assert.ok(game.hint)
+      assert.equal(game.hintsLeft, 0)
+      assert.equal(restore().hintsLeft, 0)
+      game.action('restart')
+      assert.equal(game.hintsLeft, 0)
+      game.action('hint')
+      assert.equal(game.hint, null)
+      assert.equal(game.dialog, null)
+      assert.equal(game.notice.text, '本关免费提示已用完')
+    }
+    game[enter](0)
+    assert.equal(game.hintsLeft, 0)
+  }
+  assert.equal(videos.length, 0)
+})
+
+test('经典首关同一句展开不重复扣次，用完后只有主动点击才播放视频', t => {
+  const { game, videos } = hintGame(t)
+  game.enter(0)
+  assert.equal(game.hintsLeft, 1)
+  game.action('hint')
+  game.action('hint')
+  assert.equal(game.fullHint, true)
+  assert.equal(game.hintsLeft, 0)
+  assert.equal(videos.length, 0)
+  game.action('shuffle')
+  assert.equal(game.dialog, null)
+  game.action('hint')
+  assert.equal(game.dialog, 'hintBonus')
+  assert.equal(game.started, null)
+  assert.equal(videos[0].shown, 0)
+  game.action('close')
+  assert.notEqual(game.started, null)
+  delete game.platform.ads
+  game.action('hint')
+  assert.equal(game.hint, null)
+  assert.equal(game.hintsLeft, 0)
+  assert.equal(game.dialog, null)
+})
+
+test('每次完整观看只领一次提示，早退和重复关闭不多发，跨模式先用免费次数，用完可再领', async t => {
+  const { game, videos, restore, advance } = hintGame(t)
+  game.enterParts(0)
+  game.action('hint')
+  game.action('hint')
+  assert.equal(game.dialog, null)
+  assert.equal(game.hintsLeft, 0)
+  game.pairParts(...game.hint)
+  game.action('hint')
+  assert.equal(game.dialog, 'hintBonus')
+  assert.equal(game.hint, null)
+  videos[0].Load()
+  const skip = game.action('reward')
+  videos[0].Close({ isEnded: false })
+  await skip
+  assert.equal(game.hintsLeft, 0)
+  advance(2000)
+  game.tick(Date.now())
+  videos[1].Load()
+  const attempt = game.action('reward')
+  game.action('reward')
+  assert.equal(videos[1].shown, 1)
+  const close = videos[1].Close
+  close({ isEnded: true })
+  close({ isEnded: true })
+  await attempt
+  assert.equal(game.hintsLeft, 1)
+  const { view, labels } = hintView()
+  view.paint(game, Date.now())
+  assert.ok(labels.includes('已获得 1 次提示'))
+  assert.ok(!view.buttons.some(b => b.id === 'reward'))
+  assert.equal(game.rewardAvailable, false)
+  assert.equal(game.goals.tickets, 0)
+  assert.equal(game.metrics.summary().earned_hintBonus, 1)
+  const next = restore()
+  assert.equal(next.hintsLeft, 1)
+  next.enter(0)
+  assert.equal(next.hintsLeft, 2)
+  next.action('hint')
+  assert.equal(next.data.hints.bonus, 1)
+  next.action('shuffle')
+  next.action('hint')
+  assert.equal(next.data.hints.bonus, 0)
+  next.enterParts(0, true)
+  assert.equal(next.hintsLeft, 0)
+  next.action('hint')
+  assert.equal(next.dialog, 'hintBonus')
+  videos[2].Load()
+  const again = next.action('reward')
+  close({ isEnded: true })
+  assert.equal(next.hintsLeft, 0)
+  videos[2].Close({ isEnded: true })
+  await again
+  assert.equal(restore().hintsLeft, 1)
+})
+
+test('旧版已领的提示余额最多保留三次，使用后重启不补发', t => {
+  const { game, restore } = hintGame(t)
+  game.enter(0)
+  game.action('hint')
+  for (const balance of [2, 3, 99]) {
+    game.data.hints.bonus = balance
+    game.save()
+    const next = restore()
+    assert.equal(next.hintsLeft, Math.min(balance, 3))
+    next.action('hint')
+    assert.equal(restore().hintsLeft, Math.min(balance, 3) - 1)
+  }
+})
+
+function hintView() {
+  const labels = []
+  const gradient = () => ({ addColorStop() {} })
+  const ctx = new Proxy({ createLinearGradient: gradient, createRadialGradient: gradient,
+    fillText: text => labels.push(text) }, { get: (o, key) => o[key] || (() => {}) })
+  const view = new View({ screen: { width: 320, height: 568, top: 62, bottom: 0, ratio: 1 },
+    canvas: { getContext: () => ctx }, fonts: {}, images: {} })
+  return { view, labels }
+}
+
+// 首关“氵”和“日”不能拼字。按部件查位置，重排后仍测试同一个错误组合。
+function missParts(game, count = 1) {
+  const cells = game.parts.cells
+  for (let i = 0; i < count; i++) game.pairParts(cells.indexOf('氵'), cells.indexOf('日'))
+}
+
+test('普通拼字仅本局新字清除连错，重排、重进和重拼旧字都不能清除', t => {
+  const { game, restore, videos } = hintGame(t)
+  game.enterParts(0)
+  missParts(game)
+  game.action('shuffle')
+  const next = restore()
+  const b = next.parts
+  assert.equal(b.hearts, 3)
+  assert.equal(b.mistake, true)
+  missParts(next)
+  assert.equal(b.hearts, 2)
+  assert.equal(b.mistake, false)
+  assert.equal(restore().parts.hearts, 2)
+  const clear = () => next.pairParts(b.cells.indexOf('氵'), b.cells.indexOf('青'))
+  missParts(next)
+  clear()
+  assert.equal(b.mistake, false)
+  missParts(next)
+  clear()
+  assert.equal(b.mistake, true)
+  assert.equal(restore().parts.mistake, true)
+  assert.equal(next.goals.today.part, 1)
+  assert.equal(b.hearts, 2)
+  missParts(next)
+  assert.equal(b.hearts, 1)
+  for (let i = 0; i < b.words.length && !b.done; i++) next.pairParts(...b.previewHint().path)
+  assert.equal(b.done, true)
+  next.action('close')
+  missParts(next, 6)
+  assert.equal(b.hearts, 1)
+  assert.equal(next.dialog, null)
+  assert.equal(videos.length, 0)
+})
+
+test('普通拼字剩余 1、2、3 心重开不增不减，通关后重玩和重启也不会补心', t => {
+  const { game, restore } = hintGame(t, {})
+  game.enterParts(0)
+  for (const hearts of [3, 2, 1]) {
+    missParts(game)
+    game.action('restart')
+    assert.equal(game.parts.hearts, hearts)
+    assert.equal(game.parts.mistake, true)
+    assert.equal(restore().parts.hearts, hearts)
+    if (hearts > 1) missParts(game)
+  }
+  const b = game.parts
+  for (let i = 0; i < b.words.length && !b.done; i++) game.pairParts(...b.previewHint().path)
+  assert.ok(b.done)
+  const next = restore()
+  assert.equal(next.parts.hearts, 1)
+  next.action('restart')
+  assert.equal(next.parts.hearts, 1)
+  assert.equal(next.parts.count, 0)
+})
+
+test('普通拼字零心不能重开补命，可回首页或选其他关，返回后保留失败进度', t => {
+  const { game, restore, videos } = hintGame(t, {})
+  game.enterParts(0)
+  game.action('hint')
+  game.pairParts(...game.hint)
+  missParts(game, 6)
+  assert.equal(game.dialog, 'partsLost')
+  game.action('home')
+  assert.ok(game.home)
+  const next = restore()
+  next.tick(Date.now())
+  for (const name of ['close', 'hint', 'shuffle', 'reward']) next.action(name)
+  assert.equal(next.dialog, 'partsLost')
+  assert.equal(next.parts.hearts, 0)
+  assert.equal(next.rewardAvailable, false)
+  const { view } = hintView()
+  view.paint(next, Date.now())
+  assert.deepEqual(view.buttons.map(b => b.id).sort(), ['home', 'levels'])
+  next.action('restart')
+  assert.equal(next.dialog, 'partsLost')
+  assert.equal(next.parts.hearts, 0)
+  next.action('levels')
+  next.action('level:1')
+  assert.equal(next.parts.hearts, 3)
+  next.action('levels')
+  next.action('level:0')
+  assert.equal(next.dialog, 'partsLost')
+  assert.equal(next.parts.count, 1)
+  assert.equal(next.hintsLeft, 0)
+  assert.equal(restore().parts.hearts, 0)
+  assert.equal(videos.length, 0)
+})
+
+test('普通拼字每次耗尽后看一次视频只恢复一心，早退、重复和过期回调不复活', async t => {
+  const { game, videos, restore, advance } = hintGame(t)
+  game.enterParts(0)
+  game.pairParts(...game.parts.previewHint().path)
+  const cells = game.parts.cells.slice()
+  const found = game.parts.found.slice()
+  missParts(game, 6)
+  assert.equal(game.dialog, 'partsLost')
+  const { view } = hintView()
+  view.paint(game, Date.now())
+  assert.ok(!view.buttons.some(b => b.id === 'reward'))
+  videos[0].Load()
+  assert.equal(videos[0].shown, 0)
+  view.paint(game, Date.now())
+  assert.deepEqual(view.buttons.map(b => b.id).sort(), ['home', 'levels', 'reward'])
+  for (const [i, b] of view.buttons.entries()) {
+    assert.ok(b.y - b.h / 2 >= 62 && b.y + b.h / 2 <= 568)
+    for (const other of view.buttons.slice(0, i)) {
+      assert.ok(Math.abs(other.x - b.x) >= (other.w + b.w) / 2 ||
+        Math.abs(other.y - b.y) >= (other.h + b.h) / 2)
+    }
+  }
+  const early = game.action('reward')
+  let previous = videos[0].Close
+  previous({ isEnded: false })
+  await early
+  assert.equal(game.dialog, 'partsLost')
+  assert.equal(game.parts.hearts, 0)
+  for (let round = 1; round <= 3; round++) {
+    advance(3000)
+    game.tick(Date.now())
+    const ad = videos[round]
+    assert.ok(ad, '第 ' + round + ' 次复活应重新准备激励视频')
+    ad.Load()
+    assert.equal(ad.shown, 0)
+    const watching = game.action('reward')
+    game.action('reward')
+    game.action('restart')
+    assert.equal(ad.shown, 1)
+    view.paint(game, Date.now())
+    assert.deepEqual(view.buttons, [])
+    previous({ isEnded: true })
+    assert.equal(game.parts.hearts, 0)
+    previous = ad.Close
+    previous({ isEnded: true })
+    previous({ isEnded: true })
+    await watching
+    assert.equal(game.parts.hearts, 1)
+    assert.equal(game.parts.mistake, false)
+    assert.deepEqual(game.parts.cells, cells)
+    assert.deepEqual(game.parts.found, found)
+    assert.equal(game.dialog, null)
+    assert.equal(game.goals.tickets, 0)
+    assert.equal(game.metrics.summary().earned_partsLost, round)
+    assert.equal(restore().parts.hearts, 1)
+    missParts(game)
+    assert.equal(game.parts.hearts, 1)
+    missParts(game)
+    assert.equal(game.dialog, 'partsLost')
+    assert.equal(game.parts.hearts, 0)
+  }
+  videos[4].Error({ errCode: 1004 })
+  assert.equal(game.rewardAvailable, false)
+  view.paint(game, Date.now())
+  assert.deepEqual(view.buttons.map(b => b.id).sort(), ['home', 'levels'])
+  game.action('restart')
+  assert.equal(game.parts.hearts, 0)
+})
+
+test('普通复活无填充时冷却后可主动补载，补载本身不播放也不送心', async t => {
+  const { game, advance, videos, ads } = hintGame(t)
+  const { view } = hintView()
+  game.enterParts(0)
+  missParts(game, 6)
+  videos[0].Error({ errCode: 1004 })
+  advance(59999)
+  game.action('retryVideo')
+  assert.equal(videos.length, 1)
+  assert.equal(game.reviveRetryIn, 1)
+  advance(1)
+  view.paint(game, Date.now())
+  assert.ok(view.buttons.some(b => b.id === 'retryVideo'))
+  game.action('retryVideo')
+  game.action('retryVideo')
+  assert.equal(videos.length, 2)
+  videos[1].Load()
+  assert.equal(videos[1].shown, 0)
+  assert.equal(game.parts.hearts, 0)
+  ads.trim()
+  assert.equal(game.reviveRetryIn, 0)
+  game.action('retryVideo')
+  videos[2].Load()
+  const watching = game.action('reward')
+  videos[2].Close({ isEnded: true })
+  await watching
+  assert.equal(game.parts.hearts, 1)
+})
+
+test('提示面板在无填充时可退出，广告确认和取消在小屏上分开，失败不消耗星级', async t => {
+  const { game, videos, advance } = hintGame(t)
+  const { view, labels } = hintView()
+  game.enterParts(5)
+  game.action('hint')
+  game.action('restart')
+  game.action('hint')
+  view.paint(game, Date.now())
+  assert.ok(labels.includes('正在获取广告'))
+  videos[0].Error({ errCode: 1004 })
+  view.paint(game, Date.now())
+  assert.ok(labels.includes('广告暂不可用，请稍后再试'))
+  assert.ok(!view.buttons.some(b => b.id === 'reward'))
+  game.action('close')
+  assert.equal(game.parts.helped, false)
+  advance(61000)
+  game.action('hint')
+  videos[1].Load()
+  view.paint(game, Date.now())
+  assert.ok(labels.includes('看完广告领 1 次提示'))
+  const ad = view.buttons.find(b => b.id === 'reward')
+  const back = view.buttons.find(b => b.id === 'close' && b.y > ad.y)
+  assert.ok(ad.y + ad.h / 2 < back.y - back.h / 2)
+  assert.ok(back.y + back.h / 2 < 568)
+  videos[1].show = () => Promise.reject(Error('offline'))
+  await game.action('reward')
+  assert.equal(game.pendingAd, false)
+  assert.equal(game.hintsLeft, 0)
+  game.action('close')
+  assert.equal(game.parts.helped, false)
+})
+
+test('项目配置仅接激励视频，首页不请求，三个场景共用同一广告位且仅点击后播放', async t => {
+  const config = require('../js/adConfig')
+  const { ads, videos, popups, advance } = setup(t, config)
+  const game = new Game({ ads, load() {}, save() {}, play() {} })
+  game.goHome()
+  ads.visibility(false)
+  assert.equal(videos.length, 0)
+  if (!config.rewardedVideoId) {
+    ads.prepare()
+    assert.equal(videos.length, 0)
+    return
+  }
+  async function watch() {
+    const ad = videos.at(-1)
+    assert.equal(ad.options.adUnitId, config.rewardedVideoId)
+    assert.equal(game.rewardAvailable, false)
+    ad.Load()
+    assert.equal(game.rewardAvailable, true)
+    assert.equal(ad.shown, 0)
+    const attempt = game.action('reward')
+    game.action('reward')
+    assert.equal(ad.shown, 1)
+    await Promise.resolve()
+    const close = ad.Close
+    close({ isEnded: true })
+    close({ isEnded: true })
+    await attempt
+    assert.equal(game.pendingAd, false)
+    assert.ok(ad.destroyed)
+  }
+  game.action('daily')
+  await watch()
+  assert.equal(game.goals.tickets, 1)
+  game.action('close')
+  game.action('quiz')
+  for (let i = 0; i < 3; i++) {
+    game.action('answer:' + game.quiz.current.correct)
+    game.action('quizNext')
+  }
+  assert.equal(game.wardrobe.stamps, 1)
+  await watch()
+  assert.equal(game.wardrobe.stamps, 2)
+  assert.equal(game.rewardAvailable, false)
+  game.action('close')
+  game.action('sprintHome')
+  if (game.tutorial) game.action('skipTutorial')
+  advance(60000)
+  game.tick(Date.now())
+  assert.equal(game.dialog, 'sprintLost')
+  await watch()
+  assert.equal(game.dialog, 'sprintPause')
+  assert.equal(game.left, 15000)
+  assert.equal(game.goals.tickets, 2)
+  assert.equal(videos.length, 3)
+  if (!config.interstitialId) {
+    await settle(ads, 5)
+    assert.equal(popups.length, 0)
+  }
+})
+
+test('同一任务面板内早退可重试，展示异常冷却后只加载，超时和迟到回调不发券', async t => {
+  const { ads, videos, tick } = timedVideo(t)
+  const game = new Game({ ads, load() {}, save() {}, play() {} })
+  game.goHome()
+  game.action('daily')
+  videos[0].Load()
+  const first = game.action('reward')
+  const stale = videos[0].Close
+  stale({ isEnded: false })
+  await first
+  assert.equal(game.goals.tickets, 0)
+  assert.equal(game.dialog, 'daily')
+  videos[1].Load()
+  assert.equal(videos[1].shown, 0)
+  videos[1].show = () => Promise.reject(Error('offline'))
+  await game.action('reward')
+  assert.equal(game.pendingAd, false)
+  assert.equal(game.rewardAvailable, false)
+  tick(60000)
+  videos[2].Load()
+  assert.equal(videos[2].shown, 0)
+  const attempt = game.action('reward')
+  await Promise.resolve()
+  tick(180000)
+  await attempt
+  stale({ isEnded: true })
+  assert.equal(game.goals.tickets, 0)
+  assert.equal(game.pendingAd, false)
+  game.action('close')
+  assert.equal(game.dialog, null)
+})
+
 function timedVideo(t) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const scope = setup(t, video)
@@ -64,6 +519,40 @@ function timedVideo(t) {
   }
   return scope
 }
+
+test('离开任务页取消延后补载，回前台不在首页请求视频，再进任务页正常准备', t => {
+  const { ads, videos, tick } = timedVideo(t)
+  const { platform } = hintView().view
+  const app = start({ ...platform, ads, load() {}, save() {}, play() {}, reducedMotion: true })
+  t.after(() => app.visibility(true))
+  const d = homeLayout(platform.screen)
+  const tap = (x, y) => { app.down(x, y); app.up(x, y) }
+  const panel = (x, y) => tap(d.w / 2 + x * d.panelScale,
+    (d.h + d.top - d.bottom) / 2 + (y - 270) * d.panelScale)
+  const daily = () => {
+    tap(d.w / 2 + 140 * d.scale, d.start + d.tools * d.scale)
+    panel(90, 226)
+  }
+  daily()
+  videos[0].Error({ errCode: 1004 })
+  panel(174, 40)
+  daily()
+  panel(174, 40)
+  tick(61000)
+  assert.equal(videos.length, 1)
+  ads.visibility(true)
+  app.visibility(true)
+  ads.visibility(false)
+  app.visibility(false)
+  assert.equal(videos.length, 1)
+  daily()
+  assert.equal(videos.length, 2)
+  assert.equal(videos[1].shown, 0)
+  panel(174, 40)
+  tick(5000)
+  assert.equal(videos[1].load.mock.callCount(), 0)
+  assert.ok(videos[1].destroyed)
+})
 
 test('首次自动加载未回调时只补载一次，两个入口共用已准备的视频，不自动展示', async t => {
   const { ads, videos, tick } = timedVideo(t)

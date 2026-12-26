@@ -55,13 +55,14 @@ test('旧存档仅迁移已记录的三星、连击和不同汉字，不倒填�
   assert.equal(row(partsOnly, 'combo').value, 0)
 })
 
-test('重复拼字可练习日常，藏字同时推进拼字，字册累计不同汉字', () => {
+test('拼字和藏字按当天不同汉字分别累计，重复拼字不多发任务奖励', () => {
   const g = new Goals(null, null, noon)
   g.record('bonus', '晴')
   assert.deepEqual(g.daily.map(r => r.value), [0, 1, 1])
   for (let i = 0; i < 12; i++) g.record('bonus', '晴')
   assert.equal(row(g, 'book').value, 1)
-  assert.equal(g.ready, 2)
+  assert.deepEqual(g.daily.map(r => r.value), [0, 1, 1])
+  assert.equal(g.claim('part'), 0)
   for (const ch of '清明纷情请汾思故胡枯早') g.record('part', ch)
   assert.equal(row(g, 'book').value, 12)
   assert.equal(g.claim('book'), 2)
@@ -70,6 +71,28 @@ test('重复拼字可练习日常，藏字同时推进拼字，字册累计不�
   assert.equal(restored.save().book.length, 12)
   assert.equal(restored.claim('book'), 0)
   assert.equal(restored.tickets, 2)
+})
+
+test('跨关和重启不重复计字，换日可重新累计，旧存档保留进度', () => {
+  let now = noon()
+  const clock = () => now
+  const g = new Goals(null, null, clock)
+  g.record('part', '晴')
+  g.record('bonus', '晴')
+  const h = new Goals(copy(g), null, clock)
+  h.record('bonus', '晴')
+  h.record('part', '晴')
+  assert.deepEqual(h.today, { line: 0, part: 1, bonus: 1 })
+  h.record('bonus', '情')
+  assert.deepEqual(h.today, { line: 0, part: 2, bonus: 2 })
+  const legacy = new Goals({day: h.day, part: 2, bonus: 1}, null, clock)
+  legacy.record('part', '清')
+  legacy.record('part', '清')
+  assert.equal(legacy.today.part, 3)
+  now += 86400000
+  h.record('bonus', '晴')
+  assert.deepEqual(h.today, { line: 0, part: 1, bonus: 1 })
+  assert.deepEqual(h.save().words, ['晴'])
 })
 
 test('未达标、无效任务和二次领取不发券，达标后重开只能领取一次', () => {

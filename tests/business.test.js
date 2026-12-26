@@ -129,6 +129,7 @@ test('微信分享入口仅主动点击拉起，题卡与邀请不含玩家数�
     ['poetry_event', {action: 'finish', scene: 'daily'}]
   ])
   game.action('shareQuiz')
+  assert.match(shared[0].title, /^诗词连连字 · 每日三题/)
   assert.equal(shared[0].query, 'from=poetry_quiz')
   assert.equal(shared[0].imageUrl, 'assets/wide.jpg')
   assert.equal(game.wardrobe.stamps, 1)

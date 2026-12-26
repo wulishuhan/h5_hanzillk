@@ -2,7 +2,7 @@
 const DAYS = 7
 const MAX_COUNT = Math.floor(Number.MAX_SAFE_INTEGER / DAYS)
 const modes = ['classic', 'parts', 'pair', 'flower', 'daily', 'sprint']
-const scenes = ['daily', 'quiz', 'sprintLost']
+const scenes = ['daily', 'quiz', 'sprintLost', 'hintBonus', 'partsLost']
 const events = new Map([
   ['launch', [undefined]], ['interstitial', [undefined]],
   ['start', modes], ['finish', modes],

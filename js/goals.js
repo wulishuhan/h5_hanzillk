@@ -27,6 +27,9 @@ class Goals {
     this.today = {
       line: count(state.line, 4), part: count(state.part, 5), bonus: count(state.bonus, 2)
     }
+    // 老存档只有进度数字，保留已有进度。新记录按任务分别去重，达到上限即停止收集。
+    this.words = new Set(list(state.words).slice(0, this.today.part).filter(ch => recipes.has(ch)))
+    this.bonusWords = new Set(list(state.bonusWords).slice(0, this.today.bonus).filter(ch => recipes.has(ch)))
     this.claimed = new Set(list(state.claimed).filter(id => dailyIds.includes(id) || achievementIds.includes(id)))
     this.star = state.star === true
     this.combo = count(state.combo, 4)
@@ -55,6 +58,8 @@ class Goals {
     if (!Number.isFinite(day) || (this.day !== null && day <= this.day)) return false
     this.day = day
     this.today = { line: 0, part: 0, bonus: 0 }
+    this.words.clear()
+    this.bonusWords.clear()
     for (const id of dailyIds) this.claimed.delete(id)
     return true
   }
@@ -73,9 +78,14 @@ class Goals {
       this.today.line = Math.min(4, this.today.line + 1)
       this.streak(value)
     } else if ((type === 'part' || type === 'bonus') && recipes.has(value)) {
-      // 每天都能用已收集的字练习，字册成就只累计不同的汉字。
-      this.today.part = Math.min(5, this.today.part + 1)
-      if (type === 'bonus') this.today.bonus = Math.min(2, this.today.bonus + 1)
+      if (this.today.part < 5 && !this.words.has(value)) {
+        this.words.add(value)
+        this.today.part++
+      }
+      if (type === 'bonus' && this.today.bonus < 2 && !this.bonusWords.has(value)) {
+        this.bonusWords.add(value)
+        this.today.bonus++
+      }
       this.collect(value)
     } else if (type === 'star') this.star = true
   }
@@ -93,8 +103,8 @@ class Goals {
     const day = Math.abs(this.day)
     return [
       this.row('line', '连成诗句', this.today.line, 2 + day % 3, 1),
-      this.row('part', '成功拼字', this.today.part, 5 - day % 3, 1),
-      this.row('bonus', '拼出藏字', this.today.bonus, 1 + day % 2, 1)
+      this.row('part', '拼出不同字', this.today.part, 5 - day % 3, 1),
+      this.row('bonus', '不同藏字', this.today.bonus, 1 + day % 2, 1)
     ]
   }
 
@@ -134,6 +144,7 @@ class Goals {
     this.refresh()
     return {
       day: this.day, ...this.today, star: this.star, combo: this.combo,
+      words: [...this.words], bonusWords: [...this.bonusWords],
       book: [...this.book], claimed: [...this.claimed], tickets: this.tickets
     }
   }

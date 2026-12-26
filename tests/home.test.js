@@ -200,6 +200,7 @@ test('首页在小屏、微信胶囊、平板和横屏下保留操作安全区',
       images: {}, fonts: {}, reducedMotion: true
     })
     view.paint(g, Date.now())
+    assert.equal(labels.slice(0, 10).filter((_, i) => i % 2 === 1).join(''), '诗词连连字')
     for (const label of ['氵', '青', '清', '普通模式', '限时模式', '第 1 关 · 不限时', '第 1 关 · 60 秒', '拼字选关', '每日三题', '新手引导', '更多']) {
       assert.ok(labels.includes(label), label)
     }
@@ -223,6 +224,7 @@ test('首页在小屏、微信胶囊、平板和横屏下保留操作安全区',
     assert.ok(!labels.includes('经典闯关'))
     g.action('more')
     view.paint(g, Date.now())
+    assert.ok(labels.includes('诗词连连字'))
     assert.ok(!view.buttons.some(b => b.id === 'gameClub'))
     for (const id of ['mode:classic','mode:pair','mode:flower','skins','medals','daily','profile','guide']) {
       assert.ok(view.buttons.some(b => b.id === id), id)

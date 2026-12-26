@@ -12,11 +12,15 @@ const VOLUME_SIZE = 12
 const VOLUMES_PER_PAGE = 10
 const BOOK_PAGE = 8
 const SPRINT = { hearts: 3, duration: 60000, revive: 15000 }
+const HINT_BONUS = 1
+// 旧版本每次发 3 次，保留玩家已获得但尚未用完的余额。
+const MAX_SAVED_HINTS = 3
 
 function emptySave() {
   return {
     level: 0, best: [], sound: true, rounds: [], stars: [], scores: [], high: { pair: 0, flower: 0 },
-    active: 'classic', parts: { level: 0, rounds: [] }, extended: { pair: 0, flower: 0 }
+    active: 'classic', parts: { level: 0, rounds: [] }, extended: { pair: 0, flower: 0 },
+    hints: { bonus: 0, parts: [], classic: [] }
   }
 }
 
@@ -63,6 +67,14 @@ function restore(data) {
     if (data.active === 'parts') fresh.active = 'parts'
   }
   fresh.sound = data.sound !== false
+  if (data.hints) {
+    fresh.hints.bonus = Math.min(MAX_SAVED_HINTS, natural(data.hints.bonus))
+    for (const mode of ['parts', 'classic']) {
+      const used = data.hints[mode]
+      const limit = mode === 'parts' ? lessons.length : poems.length
+      if (Array.isArray(used)) fresh.hints[mode] = used.slice(0, limit).map(value => value === true)
+    }
+  }
   fresh.tutorialDone = data.tutorialDone === true
   return fresh
 }
@@ -207,19 +219,72 @@ class Game {
     if (ads && ads.prepare) ads.prepare()
   }
 
+  get hintLevel() { return this.parts ? this.parts.index : this.data.level }
+
+  get canEarnHints() {
+    return !!(this.platform.ads && this.platform.ads.rewardEnabled)
+  }
+
+  get hintsLeft() {
+    if (this.home || this.tutorial || this.sprint || this.trial) return Infinity
+    const hints = this.data.hints
+    return hints.bonus + (hints[this.mode][this.hintLevel] ? 0 : 1)
+  }
+
+  useHint() {
+    const left = this.hintsLeft
+    if (left === Infinity) return true
+    if (!left) {
+      if (!this.canEarnHints) {
+        this.show('本关免费提示已用完')
+        return false
+      }
+      this.hintReturn = this.dialog
+      this.hintRunning = this.started !== null
+      if (this.hintRunning) this.pause()
+      this.notice = null
+      this.dialog = 'hintBonus'
+      this.prepareReward()
+      return false
+    }
+    const hints = this.data.hints
+    if (hints[this.mode][this.hintLevel]) hints.bonus--
+    else hints[this.mode][this.hintLevel] = true
+    return true
+  }
+
+  closeHintOffer() {
+    this.dialog = this.hintReturn
+    this.notice = null
+    if (this.hintRunning) this.begin()
+  }
+
+  get rewardEligible() {
+    if (this.dialog === 'partsLost') return !!(this.parts && !this.sprint && !this.parts.hearts)
+    if (this.dialog === 'hintBonus') return this.hintsLeft === 0
+    if (this.dialog === 'sprintLost') return !!(this.sprint && !this.sprint.revived)
+    if (!this.home) return false
+    if (this.dialog === 'quiz') return this.quiz.finished && this.quiz.done && this.wardrobe.canBonus(this.quiz.day)
+    return this.dialog === 'daily' && this.goals.tickets < MAX_TICKETS
+  }
+
   get rewardAvailable() {
     const ads = this.platform.ads
-    if (this.dialog === 'sprintLost') return !!(this.sprint && !this.sprint.revived &&
-      !this.pendingAd && !this.hidden && ads && ads.canReward && ads.canReward())
-    const eligible = this.dialog === 'quiz'
-      ? this.quiz.finished && this.quiz.done && this.wardrobe.canBonus(this.quiz.day)
-      : this.dialog === 'daily' && this.goals.tickets < MAX_TICKETS
-    return this.home && eligible && !this.pendingAd && !this.hidden && !!(ads && ads.canReward && ads.canReward())
+    return this.rewardEligible && !this.pendingAd && !this.hidden && !!(ads && ads.canReward && ads.canReward())
+  }
+
+  get reviveRetryIn() {
+    const ads = this.platform.ads
+    if (!ads || this.dialog !== 'partsLost' || this.pendingAd || this.hidden) return Infinity
+    const delay = ads.rewardRetryIn
+    return Number.isFinite(delay) ? delay : Infinity
   }
 
   async videoReward() {
     if (!this.rewardAvailable || (this.dialog === 'quiz' && this.notice)) return
     const scene = this.dialog
+    const round = this.sprint
+    const board = this.parts
     const day = this.quiz.day
     if (scene === 'quiz' && this.quiz.refresh()) return this.openQuiz()
     this.pendingAd = true
@@ -228,10 +293,35 @@ class Game {
     this.save()
     let status
     try { status = await this.platform.ads.reward() } catch (e) { status = 'unavailable' }
+    if (scene === 'hintBonus') {
+      const earned = status === 'earned'
+      if (earned) this.data.hints.bonus = HINT_BONUS
+      this.track(earned ? 'earned' : status === 'skipped' ? 'skipped' : 'unavailable', scene)
+      this.pendingAd = false
+      this.save()
+      if (!earned) {
+        this.show(status === 'skipped' ? '未看完，提示次数不变' : '广告暂不可用，请稍后再试')
+        if (!this.hidden) this.prepareReward()
+      }
+      if (this.redraw) this.redraw()
+      return
+    }
     const stamp = scene === 'quiz'
-    const revive = scene === 'sprintLost'
-    const granted = status === 'earned' && (revive ? this.reviveSprint(true) :
-      stamp ? this.wardrobe.bonus(day) : this.goals.grant(1))
+    const revive = scene === 'sprintLost' || scene === 'partsLost'
+    let granted = false
+    if (status === 'earned') {
+      if (scene === 'partsLost') {
+        if (this.parts === board && this.dialog === scene && board.hearts === 0) {
+          board.hearts = 1
+          board.mistake = false
+          this.partsRevivePrepared = false
+          this.dialog = null
+          this.show('已补回 1 颗心，继续拼字')
+          granted = true
+        }
+      } else if (scene === 'sprintLost') granted = this.sprint === round && this.reviveSprint(true)
+      else granted = stamp ? this.wardrobe.bonus(day) : this.goals.grant(1)
+    }
     if (revive) {
       if (!granted) this.show(status === 'skipped' ? '未看完，未续玩' : '广告暂不可用')
     } else if (granted) {
@@ -241,6 +331,8 @@ class Game {
     this.track(granted ? 'earned' : status === 'skipped' ? 'skipped' : 'unavailable', scene)
     this.save()
     this.pendingAd = false
+    // 提前关闭或展示失败后可留在当前面板重试。只准备资源，不代玩家再次播放。
+    if (!granted && !this.hidden && this.dialog === scene && this.sprint === round) this.prepareReward()
     if (this.redraw) this.redraw()
   }
 
@@ -308,10 +400,12 @@ class Game {
     this.data.active = 'parts'
     const save = this.data.parts
     save.level = index
-    this.parts = new PartsBoard(index, save.rounds[index] || {}, replay)
+    const saved = save.rounds[index] || {}
+    this.parts = new PartsBoard(index, saved, replay && saved.hearts !== 0)
     this.puzzle = this.parts
     this.page = Math.floor(index / PAGE)
     this.resetRound()
+    if (!this.parts.hearts) this.dialog = 'partsLost'
     this.save()
   }
 
@@ -431,7 +525,7 @@ class Game {
   pairParts(from, to) {
     const board = this.parts
     if (this.sprint && (this.hidden || this.complete || this.checkTime())) return
-    if (!board || this.home || this.dialog || !board.cells[from] || !board.cells[to]) return
+    if (!board || this.hidden || this.home || this.dialog || !board.hearts || !board.cells[from] || !board.cells[to]) return
     if (this.tutorial) return this.practice(from, to)
     if (!this.sprint) this.firstMove()
     this.notice = this.fx = null
@@ -455,17 +549,31 @@ class Game {
     const match = board.combine(from, to)
     const start = Date.now()
     if (!match) {
+      if (!this.sprint && !done) {
+        board.mistake = !board.mistake
+        if (!board.mistake) board.hearts--
+        this.save()
+        if (!board.hearts) {
+          this.dialog = 'partsLost'
+          this.hint = null
+          this.sound('miss')
+          this.preparePartsRevive()
+          return
+        }
+      }
       if (this.sprint && --this.sprint.hearts === 0) {
         this.stopSprint('sprintLost')
         this.sound('miss')
         return
       }
       this.fx = { type: 'wrong', start, duration: 280, path: [from, to] }
-      this.show(this.sprint ? '拼错了，扣一颗心' : '这组不在本关字册里，换一块试试', 1400)
+      this.show(this.sprint ? '拼错了，扣一颗心' : done ? '这组不在本关字册里，换一块试试' :
+        board.mistake ? '再错一次扣 1 颗心，拼出新字可清除' : '连续拼错两次，扣 1 颗心', 1400)
       this.sound('miss')
       return
     }
     const { ch, bonus, unlock, repeated, points, more } = match
+    if (!repeated) board.mistake = false
     this.goals.record(bonus ? 'bonus' : 'part', ch)
     if (this.sprint) {
       if (board.done) {
@@ -486,7 +594,7 @@ class Game {
     const [a, b] = recipes.get(ch)
     const equation = a + ' + ' + b + ' = ' + ch
     if (repeated) {
-      this.show(equation + '   已收集')
+      this.show(equation + (board.mistake ? '   重复字不清除连错' : '   已收集'))
       this.sound('tap')
       this.save()
       return
@@ -505,13 +613,20 @@ class Game {
     this.save()
   }
 
+  // 恢复失败存档时等面板真正出现再加载，避免冷启动回首页时请求视频。
+  preparePartsRevive() {
+    if (this.partsRevivePrepared || this.hidden) return
+    this.partsRevivePrepared = true
+    this.prepareReward()
+  }
+
   partsAction(name) {
     const board = this.parts
     if (name === 'levels' || name === 'album' || name === 'help' || name === 'partsWin') {
       this.dialog = name
       this.page = name === 'levels' ? Math.floor(board.index / PAGE) : 0
     } else if (name === 'close') {
-      this.dialog = null
+      this.dialog = board.hearts ? null : 'partsLost'
     } else if (name.startsWith('level:')) {
       this.enterParts(Number(name.slice(6)))
     } else if (name === 'next') {
@@ -520,8 +635,11 @@ class Game {
     } else if (name === 'restart') {
       this.enterParts(board.index, true)
     } else if (name === 'hint') {
-      const result = board.hint(this.picked[0])
+      const result = board.previewHint(this.picked[0])
       if (!result) return this.show('本关字册已经集齐')
+      const same = this.hint && result.path.every((cell, i) => this.hint[i] === cell)
+      if (!same && !this.useHint()) return
+      if (!board.done) board.helped = true
       this.dialog = null
       this.picked = []
       this.hint = result.path
@@ -540,6 +658,7 @@ class Game {
   }
 
   resetRound(saved) {
+    this.partsRevivePrepared = false
     this.justWon = false
     this.attempted = false
     this.started = null
@@ -650,6 +769,21 @@ class Game {
 
   action(name) {
     if (this.pendingAd || this.checkTime()) return
+    if (this.dialog === 'partsLost') {
+      if (name === 'home') return this.goHome()
+      if (name === 'levels') {
+        this.partsRevivePrepared = false
+        return this.partsAction('levels')
+      }
+      if (name === 'retryVideo' && this.reviveRetryIn === 0) return this.prepareReward()
+      if (name === 'reward') return this.videoReward()
+      return
+    }
+    if (this.dialog === 'hintBonus') {
+      if (name === 'reward') return this.videoReward()
+      if (name === 'close') this.closeHintOffer()
+      return
+    }
     if (name === 'gameClub') {
       if (this.home && !this.hidden && !this.dialog && typeof this.platform.openGameClub === 'function') {
         return this.platform.openGameClub()
@@ -706,7 +840,7 @@ class Game {
     } else if (this.home && ['daily', 'medals', 'profile', 'guide', 'more'].includes(name)) {
       this.notice = null
       this.dialog = name
-      if (name === 'daily') this.prepareReward()
+      if (name === 'daily' && this.goals.tickets < MAX_TICKETS) this.prepareReward()
     } else if (this.home && name === 'close') {
       this.notice = this.dialog = null
     } else if (this.home && name.startsWith('claim:')) {
@@ -829,11 +963,12 @@ class Game {
   giveHint() {
     const options = this.puzzle.remaining.filter(i => !this.trial || this.trial.accepts(i))
     if (!options.length) return
-    this.begin()
     const prefix = this.puzzle.read(this.picked)
     const match = options.find(i => this.poem.lines[i].startsWith(prefix))
-    if (match === undefined) this.picked = []
     const route = this.puzzle.routes[match === undefined ? options[0] : match]
+    if (this.hint !== route && !this.useHint()) return
+    this.begin()
+    if (match === undefined) this.picked = []
     this.fullHint = this.hint === route && !this.fullHint && !this.trial
     this.hintIndex = this.picked.length
     this.hint = route
@@ -935,6 +1070,7 @@ class Game {
 
   tick(now) {
     if (this.checkTime()) return
+    if (this.dialog === 'partsLost') this.preparePartsRevive()
     if (this.home && !this.pendingAd && this.quiz.refresh() && this.dialog === 'quiz') this.openQuiz()
     if (this.notice && now >= this.notice.until) this.notice = null
     if (this.fx && now - this.fx.start >= this.fx.duration) {
@@ -950,4 +1086,4 @@ class Game {
   }
 }
 
-module.exports = { Game, PAGE, BOOK_PAGE, VOLUME_SIZE, VOLUMES_PER_PAGE, SPRINT }
+module.exports = { Game, PAGE, BOOK_PAGE, VOLUME_SIZE, VOLUMES_PER_PAGE, SPRINT, HINT_BONUS }

@@ -1,5 +1,6 @@
+const gameName = require('./brand')
 const poems = require('./poems')
-const { PAGE, VOLUME_SIZE, VOLUMES_PER_PAGE } = require('./game')
+const { PAGE, VOLUME_SIZE, VOLUMES_PER_PAGE, HINT_BONUS } = require('./game')
 const { lessons } = require('./parts')
 const { layout, homeLayout } = require('./layout')
 const { drawHome, homePanel } = require('./home')
@@ -103,13 +104,13 @@ class View {
     c.restore()
   }
 
-  paint(game, now, pressed, drag) {
+  paint(game, now, pressed, drag, reserved = 0) {
     this.style = game.wardrobe.style
     this.buttons = []
     this.pressed = pressed
     const c = this.c
     const screen = this.platform.screen
-    const d = this.d = game.home ? homeLayout(screen) : layout(screen, game.poem)
+    const d = this.d = game.home ? homeLayout(screen, reserved) : layout(screen, game.poem)
     const { w, h } = d
     c.save()
     c.scale(screen.ratio, screen.ratio)
@@ -158,7 +159,7 @@ class View {
       this.footer(game)
     }
     c.restore()
-    if (game.dialog) this.panel(game)
+    if (game.dialog) this.panel(game, reserved)
     if (game.transitionAt && now >= game.transitionAt) {
       c.save()
       c.fillStyle = 'rgba(8,40,35,0.50)'
@@ -177,6 +178,7 @@ class View {
     const { margin, w, nav, navY, narrow } = this.d
     c.save()
     this.space(margin, navY, nav)
+    if (!game.dialog) this.text(gameName, narrow ? (w / 2 - margin) / nav : 44, -34, 19, jade, 'brush')
     if (game.tutorial) {
       this.button('home', '首页', 'home', 44, 0, 88, 39, false, 16)
       this.text('新手练习', (w - margin * 2) / nav / 2, 0, 24, jade, 'brush')
@@ -193,7 +195,6 @@ class View {
     }
     this.button('home', '首页', 'home', 44, 0, 88, 39, false, 16)
     if (game.goals.ready) dot(c, 83, -15, 6, red, '#fff3c8', 1.5)
-    if (!game.parts && (!narrow || w > 530)) this.text('汉字连连看', 101, 0, 24, jade, 'brush', 'left')
     const right = (w - margin * 2) / nav
     if (game.parts) {
       this.button('sprintIntro', '限时挑战', null, right / 2 - 26, 0, 104, 39, true, 16)
@@ -434,14 +435,48 @@ class View {
     }
     this.button('shuffle', '重排', 'shuffle', -162, actionsY, 136, 54)
     const expand = !game.trial && hint && !game.fullHint
-    this.button('hint', expand ? '整句' : '提示', 'hint', 0, actionsY, 146, 56, true)
+    this.hintButton(game, actionsY, expand ? '整句' : null)
     if (game.trial) this.button('skip', '跳过', 'skip', 162, actionsY, 136, 54)
     else this.button('book', '诗卷', 'book', 162, actionsY, 136, 54)
   }
 
-  panel(game) {
+  hintButton(game, y, label) {
+    const left = game.hintsLeft
+    const exhausted = left === 0 && !game.hint
+    const offer = exhausted && game.canEarnHints
+    const text = label || (exhausted ? (offer ? '领取提示' : '提示已用完') :
+      left === Infinity || game.hint ? '提示' : '提示 ' + left)
+    this.button('hint', text, offer ? 'video' : 'hint', 0, y, 146, 56, true, 20)
+  }
+
+  hintOffer(game) {
+    const received = game.data.hints.bonus > 0
     const c = this.c
-    const { w, h, top, bottom, panelScale } = this.d
+    box(c, -171, 104, 342, 150, 16, '#fffbed', gold)
+    icon(c, 'hint', 0, 146, 46, jade)
+    this.text(received ? '已获得 ' + HINT_BONUS + ' 次提示' : '本关提示已用完', 0, 210, 30, jade, 'brush')
+    this.text('普通拼字和经典闯关共用', 0, 293, 20, ink)
+    this.text('剩余次数可留到下一关', 0, 326, 18, '#755431')
+    if (game.pendingAd) {
+      this.text('等待播放结果', 0, 414, 21, jade)
+      return
+    }
+    if (!received) {
+      if (game.notice) this.text(game.notice.text, 0, 390, 19, red)
+      else if (game.rewardAvailable) {
+        this.button('reward', '看完广告领 ' + HINT_BONUS + ' 次提示', 'video', 0, 390, 308, 54, true, 19)
+      } else {
+        this.text(game.platform.ads.rewardLoading ? '正在获取广告' : '广告暂不可用，请稍后再试', 0, 390, 18, jade)
+      }
+    }
+    this.button('close', game.hintReturn === 'album' ? '返回字册' : '继续游戏', null, 0, 470, 204, 52, received, 20)
+  }
+
+  panel(game, reserved = 0) {
+    const c = this.c
+    const { w, h, top } = this.d
+    const bottom = this.d.bottom + reserved
+    const panelScale = Math.min(this.d.panelScale, (h - top - bottom - 16) / 550)
     const kind = game.dialog
     const win = kind === 'win'
     this.buttons = []
@@ -452,13 +487,14 @@ class View {
     box(c, -212, 5, 424, 540, 24, '#103f38')
     box(c, -212, 0, 424, 540, 24, gradient(c, 0, 540, '#fff8e6', '#f8ebcf'), '#1a5548', 5)
     box(c, -202, 10, 404, 520, 18, null, '#bf9451', 1.25)
+    this.text(gameName, 0, 24, 17, jade, 'brush')
     const allDone = poems.every((_, i) => game.data.best[i] != null)
     const titles = {
       win: allDone ? '全卷通关' : '恭喜过关', help: '玩法说明', volumes: '分卷目录', book: '诗卷',
       intro: modes[game.preview], pause: '已暂停', results: game.record ? '刷新纪录' : '挑战结束',
       review: '本局回顾', leave: game.preview === 'home' ? '回到首页' : game.preview === 'parts' ? '切换到拼字' : '返回闯关',
       daily: '每日任务', quiz: '每日三题', skins: '棋盘换装', medals: '我的成就', profile: '我的战绩', guide: '玩法说明',
-      album: '本关字册', partsWin: '诗句补全', more: '更多',
+      album: '本关字册', partsWin: '诗句补全', partsLost: '爱心用完', more: '更多', hintBonus: '领取提示',
       sprintIntro: '限时拼字', sprintPause: '已暂停', sprintWon: '挑战成功',
       sprintLost: game.sprint && !game.sprint.hearts ? '爱心用完' : '时间到'
     }
@@ -475,11 +511,12 @@ class View {
       this.region('home', -174, 40, 47, 48)
       icon(c, 'home', -174, 40, 23, ink)
     }
-    if (!win && kind !== 'results' && !game.sprint) {
+    if (!win && kind !== 'results' && kind !== 'partsLost' && !game.sprint && !game.pendingAd) {
       this.region('close', 174, 40, 47, 48)
       icon(c, 'close', 174, 40, 23, ink)
     }
-    if (kind === 'volumes') this.volumes(game)
+    if (kind === 'hintBonus') this.hintOffer(game)
+    else if (kind === 'volumes') this.volumes(game)
     else if (game.home && kind !== 'intro') homePanel(this, game)
     else if (game.parts && kind !== 'intro') partsPanel(this, game)
     else if (kind === 'help') this.help(game)

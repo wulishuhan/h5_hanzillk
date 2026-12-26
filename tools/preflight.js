@@ -5,7 +5,7 @@ const { Script } = require('node:vm')
 
 const root = path.resolve(__dirname, '..')
 const args = new Set(process.argv.slice(2))
-const usage = 'node tools/preflight.js [--release] [--rewarded] [--interstitial]'
+const usage = 'node tools/preflight.js [--release] [--rewarded] [--interstitial] [--custom]'
 const errors = []
 const warnings = []
 const MiB = 1024 * 1024
@@ -38,7 +38,7 @@ function checkIds(project) {
     errors.push('无法读取 js/adConfig.js，' + e.message)
     return
   }
-  const slots = [['rewardedVideoId', '--rewarded', '激励视频'], ['interstitialId', '--interstitial', '插屏']]
+  const slots = [['rewardedVideoId', '--rewarded', '激励视频'], ['interstitialId', '--interstitial', '插屏'], ['customAdId', '--custom', '原生横幅']]
   for (const [key, flag, label] of slots) {
     const id = ads[key]
     if (!id && !args.has(flag)) console.log(label + '已关闭')
@@ -48,8 +48,9 @@ function checkIds(project) {
       else warnings.push(message)
     } else console.log(label + '已配置，仍需真机验证')
   }
-  if (ads.rewardedVideoId && ads.rewardedVideoId === ads.interstitialId) {
-    const report = args.has('--rewarded') || args.has('--interstitial') ? errors : warnings
+  const ids = slots.map(([key]) => ads[key]).filter(Boolean)
+  if (new Set(ids).size !== ids.length) {
+    const report = slots.some(([, flag]) => args.has(flag)) ? errors : warnings
     report.push('两个广告位使用了相同 ID，请核对广告类型')
   }
 }
@@ -101,7 +102,7 @@ function checkFiles(pack) {
   for (const file of ['index.html', 'package.json', 'README.md']) {
     if (files.has(file)) warnings.push('建议在 packOptions.ignore 排除 ' + file)
   }
-  const required = ['game.js', 'game.json', 'js/app.js', 'js/adConfig.js', 'js/ads.js']
+  const required = ['game.js', 'game.json', 'js/app.js', 'js/adConfig.js', 'js/ads.js', 'js/banner.js']
   const resources = [
     'wide.jpg', 'mobile.jpg', 'modes.png', 'brush.ttf', 'serif.ttf', 'brush-OFL.txt', 'serif-OFL.txt',
     'combo.wav', 'line.wav', 'miss.wav', 'tap.wav', 'win.wav',
@@ -135,7 +136,7 @@ if (args.has('--help')) {
   console.log(usage)
 } else {
   for (const arg of args) {
-    if (!['--release', '--rewarded', '--interstitial'].includes(arg)) errors.push('未知参数 ' + arg + '。' + usage)
+    if (!['--release', '--rewarded', '--interstitial', '--custom'].includes(arg)) errors.push('未知参数 ' + arg + '。' + usage)
   }
   const project = config('project.config.json')
   const game = config('game.json')
